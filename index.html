@@ -1,0 +1,895 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>최적 운동강도 예측기</title>
+<meta name="claude:search" content="회원의 나이, 키, 몸무게, 운동경력, 주당 운동빈도를 넣으면 심층신경망(DNN)이 12주 체지방 감소율과 근육량 증가율을 예측하고 가장 효과적인 운동강도(RPE)를 권장하는 웹 계산기. 돌려 볼 수 있는 3D 인체 모형에 예측 결과가 색과 체형 변화로 표시되고, 강도별 반응 곡선과 공유용 QR 코드가 있다. 운동 처방 시뮬레이터, RPE 계산기, 체육 수업 기말 프로젝트 데모.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" rel="stylesheet">
+<style>
+:root {
+  /* 레이아웃: 상단 내비게이션, 짧은 소개, 그 아래 [회원 정보 | 3D 인체 모형 | 권장 강도] 3단. 어두운 무대 위의 인체 모형이 화면의 중심. */
+  --paper: #F4F6F4;
+  --surface: #FFFFFF;
+  --sunken: #E9EEEB;
+  --ink: #15201C;
+  --muted: #5C6964;
+  --line: #D8DFDB;
+  --zone: #0C7A58;
+  --zone-soft: #D9EFE6;
+  --fat: #D9502A;
+  --fat-soft: #FBE4DB;
+  --muscle: #2A55C0;
+  --muscle-soft: #DEE6F9;
+  --warn: #8A5200;
+  --warn-soft: #FBEFD5;
+  --stage: #0F3D30;          /* 3D 무대 (두 테마 공통으로 어둡게) */
+  --stage-glow: #2A7A61;
+  --stage-ink: #EAF4EF;
+  --font-body: "Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+  --font-num: "Barlow Condensed", "Pretendard Variable", "Malgun Gothic", sans-serif;
+  --radius: 16px;
+  --gutter: 20px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --paper: #0E1412; --surface: #161E1B; --sunken: #1F2925; --ink: #E7EDEA; --muted: #9AA8A2;
+    --line: #2A3631; --zone: #3FC79A; --zone-soft: #143B2E; --fat: #FF8A63; --fat-soft: #40221A;
+    --muscle: #86A8FF; --muscle-soft: #1C2B52; --warn: #F2C063; --warn-soft: #3A2D12; --stage: #0B2C23; --stage-glow: #1F5F4B;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #0E1412; --surface: #161E1B; --sunken: #1F2925; --ink: #E7EDEA; --muted: #9AA8A2;
+  --line: #2A3631; --zone: #3FC79A; --zone-soft: #143B2E; --fat: #FF8A63; --fat-soft: #40221A;
+  --muscle: #86A8FF; --muscle-soft: #1C2B52; --warn: #F2C063; --warn-soft: #3A2D12; --stage: #0B2C23; --stage-glow: #1F5F4B;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; scroll-padding-top: 72px; }
+body {
+  margin: 0; background: var(--paper); color: var(--ink);
+  font-family: var(--font-body); font-size: 16px; line-height: 1.55;
+  -webkit-font-smoothing: antialiased; word-break: keep-all; overflow-wrap: anywhere;
+}
+h1, h2, h3, p, dl, dd { margin: 0; }
+h1, h2, h3 { text-wrap: balance; line-height: 1.22; letter-spacing: -0.015em; }
+a { color: inherit; }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 0 var(--gutter); }
+
+/* ---------- 내비게이션 ---------- */
+.nav { position: sticky; top: 0; z-index: 20; background: var(--paper); border-bottom: 1px solid var(--line); }
+.nav .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 58px; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 16.5px; text-decoration: none; white-space: nowrap; }
+.brand svg { flex: none; }
+.nav nav { display: flex; gap: 4px; }
+.nav nav a { font-size: 14.5px; font-weight: 600; color: var(--muted); text-decoration: none; padding: 8px 12px; border-radius: 8px; white-space: nowrap; }
+.nav nav a:hover { color: var(--ink); background: var(--sunken); }
+.nav nav a:focus-visible, .brand:focus-visible, .btn:focus-visible, .dock a:focus-visible { outline: 2px solid var(--zone); outline-offset: 2px; }
+
+/* ---------- 소개 ---------- */
+.hero { padding: 44px 0 26px; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 18px 48px; align-items: end; }
+.hero h1 { font-size: clamp(30px, 4.4vw, 50px); font-weight: 800; letter-spacing: -0.03em; }
+.hero p { color: var(--muted); font-size: 16.5px; max-width: 34em; }
+.notice { margin-top: 14px; display: inline-block; font-size: 13.5px; font-weight: 500; color: var(--warn); background: var(--warn-soft); padding: 8px 12px; border-radius: 10px; }
+
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+section[id] { scroll-margin-top: 72px; }
+
+/* ---------- 예측 도구: 3단 ---------- */
+.app { display: grid; grid-template-columns: 300px minmax(0, 1fr) 330px; grid-template-areas: "inputs stage verdict"; gap: 18px; align-items: stretch; }
+.inputs { grid-area: inputs; padding: 22px 20px; display: flex; flex-direction: column; gap: 18px; }
+.inputs h2, .card-title { font-size: 17px; font-weight: 700; }
+.field { display: flex; flex-direction: column; gap: 8px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.field-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.field-head label, .field legend { font-size: 14px; font-weight: 600; padding: 0; }
+.field-head output { font-family: var(--font-num); font-variant-numeric: tabular-nums; font-size: 24px; font-weight: 600; line-height: 1; }
+.field-head output small { font-family: var(--font-body); font-size: 12px; font-weight: 500; color: var(--muted); margin-left: 3px; }
+.hint { font-size: 12.5px; color: var(--muted); }
+
+input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 28px; background: transparent; margin: 0; cursor: pointer; }
+input[type="range"]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: var(--sunken); }
+input[type="range"]::-moz-range-track { height: 6px; border-radius: 3px; background: var(--sunken); }
+input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 24px; margin-top: -9px; border-radius: 50%; background: var(--zone); border: 4px solid var(--surface); box-shadow: 0 0 0 1px var(--zone), 0 2px 6px rgba(10, 40, 30, 0.25); }
+input[type="range"]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: var(--zone); border: 4px solid var(--surface); box-shadow: 0 0 0 1px var(--zone); }
+input[type="range"]:focus-visible { outline: 2px solid var(--zone); outline-offset: 4px; border-radius: 6px; }
+
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; background: var(--sunken); border-radius: 11px; padding: 4px; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg label { text-align: center; font-size: 14px; font-weight: 600; padding: 8px 4px; border-radius: 8px; cursor: pointer; color: var(--muted); }
+.seg input:checked + label { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(10, 30, 22, 0.16); }
+.seg input:focus-visible + label { outline: 2px solid var(--zone); outline-offset: 1px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.bmi-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; background: var(--sunken); border-radius: 11px; font-size: 14px; color: var(--muted); }
+.bmi-line strong { font-family: var(--font-num); font-size: 22px; font-weight: 600; color: var(--ink); }
+.divider { height: 1px; background: var(--line); }
+
+/* ---------- 3D 무대 ---------- */
+.stage { grid-area: stage; position: relative; min-height: 600px; border-radius: var(--radius); overflow: hidden; color: var(--stage-ink);
+  background: var(--stage); background: radial-gradient(120% 80% at 50% 62%, var(--stage-glow) 0%, var(--stage) 62%); }
+#stage-canvas { position: absolute; inset: 0; touch-action: pan-y; cursor: grab; }
+#stage-canvas:active { cursor: grabbing; }
+#stage-canvas canvas { display: block; width: 100%; height: 100%; }
+#stage-lines { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.stage-top { position: absolute; top: 14px; left: 14px; right: 14px; pointer-events: none; }
+.stage-top .seg { pointer-events: auto; background: rgba(255, 255, 255, 0.1); }
+.stage-top .seg label { color: rgba(234, 244, 239, 0.78); font-size: 13.5px; padding: 8px 2px; }
+.stage-top .seg input:checked + label { background: #EAF4EF; color: #0F3D30; box-shadow: none; }
+.stage-top .seg input:focus-visible + label { outline-color: #8FE3C3; }
+.chip { position: absolute; display: flex; flex-direction: column; padding: 8px 12px; border-radius: 12px; background: rgba(8, 30, 24, 0.74); border: 1px solid rgba(255, 255, 255, 0.16); pointer-events: none; min-width: 96px; }
+.chip span { font-size: 12px; color: rgba(234, 244, 239, 0.8); }
+.chip b { font-family: var(--font-num); font-variant-numeric: tabular-nums; font-size: 30px; font-weight: 700; line-height: 1.05; }
+#chip-fat { left: 14px; top: 55%; }
+#chip-fat b { color: #FF9A76; }
+#chip-mus { right: 14px; top: 27%; text-align: right; }
+#chip-mus b { color: #9DB8FF; }
+.chip[hidden] { display: none; }
+.stage::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 120px; pointer-events: none; background: linear-gradient(to top, rgba(6, 26, 20, 0.88), rgba(6, 26, 20, 0)); }
+.stage-foot { position: absolute; z-index: 1; left: 16px; right: 16px; bottom: 12px; display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; color: rgba(234, 244, 239, 0.74); pointer-events: none; }
+.stage-foot b { font-weight: 600; color: #EAF4EF; font-size: 13.5px; }
+.stage-fallback { display: none; position: absolute; inset: 0; align-items: center; justify-content: center; padding: 80px 28px 60px; text-align: center; font-size: 14.5px; color: rgba(234, 244, 239, 0.8); }
+.stage.no3d .stage-fallback { display: flex; }
+.stage.no3d #stage-lines { display: none; }
+
+/* ---------- 권장 강도 ---------- */
+.verdict { grid-area: verdict; padding: 24px 22px; display: flex; flex-direction: column; gap: 14px; }
+.verdict .cap { font-size: 14px; font-weight: 600; color: var(--muted); }
+.verdict .big { font-family: var(--font-num); font-variant-numeric: tabular-nums; font-weight: 700; font-size: 124px; line-height: 0.86; color: var(--zone); letter-spacing: -0.01em; }
+.verdict .range { font-size: 14px; color: var(--muted); }
+.verdict .range b { color: var(--ink); font-family: var(--font-num); font-size: 19px; font-weight: 600; }
+.verdict h2 { font-size: 19px; font-weight: 700; }
+.status { align-self: flex-start; font-size: 14px; font-weight: 600; padding: 8px 13px; border-radius: 10px; }
+.status[data-state="in"] { background: var(--zone-soft); color: var(--zone); }
+.status[data-state="low"], .status[data-state="high"] { background: var(--warn-soft); color: var(--warn); }
+.cues { display: flex; flex-direction: column; border-top: 1px solid var(--line); margin-top: auto; }
+.cues div { display: flex; flex-direction: column; gap: 1px; padding: 11px 0; border-bottom: 1px solid var(--line); }
+.cues div:last-child { border-bottom: 0; padding-bottom: 0; }
+.cues dt { font-size: 12.5px; color: var(--muted); }
+.cues dd { font-size: 15px; font-weight: 600; }
+.note { display: none; padding: 12px 16px; border-radius: 12px; background: var(--warn-soft); color: var(--warn); font-size: 14px; font-weight: 500; margin-top: 18px; }
+.note.show { display: block; }
+
+/* ---------- 곡선과 비교 ---------- */
+.detail { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 18px; margin-top: 18px; align-items: stretch; }
+.chart-card { padding: 22px 22px 14px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.chart-card > p { font-size: 14px; color: var(--muted); }
+#chart { width: 100%; touch-action: pan-y; cursor: ew-resize; }
+#chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+#chart text { font-family: var(--font-body); fill: var(--muted); font-size: 12px; }
+#chart .tick-num { font-family: var(--font-num); font-size: 15px; font-weight: 500; }
+#chart .panel-title { font-size: 13px; font-weight: 700; paint-order: stroke; stroke: var(--surface); stroke-width: 5px; stroke-linejoin: round; }
+#chart .flag { font-size: 12.5px; font-weight: 700; }
+.compare { padding: 22px; display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.rows { display: flex; flex-direction: column; gap: 20px; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; align-items: end; }
+.row-name { font-size: 14.5px; font-weight: 600; }
+.row-name small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+.bars { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 5px; }
+.bar { display: grid; grid-template-columns: 34px minmax(0, 1fr) 58px; gap: 8px; align-items: center; font-size: 12.5px; color: var(--muted); }
+.bar i { display: block; height: 12px; border-radius: 3px; background: var(--sunken); position: relative; overflow: hidden; }
+.bar i b { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: var(--muted); opacity: 0.5; }
+.bar.rec { color: var(--ink); font-weight: 600; }
+.row[data-kind="fat"] .bar.rec i b { background: var(--fat); opacity: 1; }
+.row[data-kind="muscle"] .bar.rec i b { background: var(--muscle); opacity: 1; }
+.row[data-kind="prob"] .bar.rec i b { background: var(--zone); opacity: 1; }
+.bar span:last-child { font-family: var(--font-num); font-variant-numeric: tabular-nums; font-size: 17px; font-weight: 600; color: var(--ink); text-align: right; }
+.delta { font-family: var(--font-num); font-variant-numeric: tabular-nums; font-size: 24px; font-weight: 600; line-height: 1; text-align: right; }
+.delta small { font-family: var(--font-body); font-size: 11.5px; font-weight: 400; color: var(--muted); margin-left: 4px; }
+
+/* ---------- 작동 원리 ---------- */
+.band { padding: 64px 0 0; }
+.band > h2 { font-size: clamp(24px, 3vw, 32px); font-weight: 800; margin-bottom: 22px; }
+.steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; counter-reset: step; list-style: none; padding: 0; margin: 0; }
+.steps li { counter-increment: step; padding: 24px 22px; display: flex; flex-direction: column; gap: 8px; }
+.steps li::before { content: counter(step); font-family: var(--font-num); font-size: 44px; font-weight: 700; line-height: 1; color: var(--zone); }
+.steps h3 { font-size: 18px; font-weight: 700; }
+.steps p { font-size: 14.5px; color: var(--muted); }
+
+/* ---------- 근거와 한계 ---------- */
+.about { padding: 28px; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 22px 44px; }
+.about h3 { font-size: 15px; font-weight: 700; margin-bottom: 6px; }
+.about p { font-size: 14.5px; color: var(--muted); max-width: 62ch; }
+.about section { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.about b { color: var(--ink); font-weight: 600; }
+.scores { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.scores div { background: var(--surface); padding: 12px 14px; display: flex; flex-direction: column; }
+.scores dt { font-size: 12.5px; color: var(--muted); }
+.scores dd { font-family: var(--font-num); font-variant-numeric: tabular-nums; font-size: 30px; font-weight: 600; line-height: 1.1; }
+.about p.caution { grid-column: 1 / -1; max-width: none; padding: 14px 16px; border-radius: 12px; background: var(--sunken); color: var(--ink); }
+
+/* ---------- 공유 ---------- */
+.share { margin-top: 18px; padding: 24px 28px; display: flex; flex-wrap: wrap; align-items: center; gap: 20px 28px; }
+.share .qr { flex: none; width: 136px; height: 136px; padding: 8px; background: #FFFFFF; border-radius: 12px; border: 1px solid var(--line); }
+.share .qr svg { display: block; width: 100%; height: 100%; }
+.share-text { display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: 1 1 260px; }
+.share h2 { font-size: 19px; font-weight: 700; }
+.share p { font-size: 14.5px; color: var(--muted); }
+.share code { align-self: flex-start; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; color: var(--ink); background: var(--sunken); padding: 8px 10px; border-radius: 8px; overflow-wrap: anywhere; }
+.btn { align-self: flex-start; font: inherit; font-size: 14px; font-weight: 600; color: var(--surface); background: var(--ink); border: 0; border-radius: 10px; padding: 9px 16px; cursor: pointer; }
+footer { padding: 36px 0 110px; font-size: 13px; color: var(--muted); }
+
+/* ---------- 휴대폰 하단 고정 바 ---------- */
+.dock { display: none; position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 30; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px 10px 16px; border-radius: 16px; background: #15201C; color: #F4F6F4; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3); border: 1px solid rgba(255, 255, 255, 0.12); }
+.dock .d-label { font-size: 12px; opacity: 0.75; display: block; line-height: 1.2; }
+.dock .d-val { font-family: var(--font-num); font-size: 30px; font-weight: 700; line-height: 1; color: #6FE0B8; }
+.dock .d-word { font-size: 13.5px; font-weight: 600; margin-left: 8px; }
+.dock a { flex: none; font-size: 14px; font-weight: 700; text-decoration: none; background: #3FC79A; color: #06221A; padding: 10px 14px; border-radius: 11px; }
+
+@media (max-width: 1120px) {
+  .app { grid-template-columns: 300px minmax(0, 1fr); grid-template-areas: "inputs verdict" "inputs stage"; }
+  .stage { min-height: 520px; }
+  .verdict .big { font-size: 104px; }
+  .cues { margin-top: 0; }
+}
+@media (max-width: 760px) {
+  :root { --gutter: 16px; }
+  .nav nav a:not(.keep) { display: none; }
+  .hero { grid-template-columns: minmax(0, 1fr); padding: 28px 0 20px; }
+  .app { grid-template-columns: minmax(0, 1fr); grid-template-areas: "inputs" "verdict" "stage"; }
+  .stage { min-height: 480px; }
+  #chip-fat { top: auto; bottom: 96px; }
+  #chip-mus { top: 64px; }
+  .chip b { font-size: 26px; }
+  .detail, .steps, .about { grid-template-columns: minmax(0, 1fr); }
+  .chart-card, .compare, .about, .share { padding: 18px 16px; }
+  .band { padding-top: 44px; }
+  .dock.on { display: flex; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bar i b { transition: width 0.25s ease; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="#top" aria-label="최적 운동강도 예측기 처음으로">
+      <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
+        <rect x="1" y="14" width="4" height="8" rx="1.5" fill="var(--line)"/><rect x="6.5" y="10" width="4" height="12" rx="1.5" fill="var(--line)"/>
+        <rect x="12" y="4" width="4" height="18" rx="1.5" fill="var(--zone)"/><rect x="17.5" y="8" width="4" height="14" rx="1.5" fill="var(--line)"/>
+      </svg>
+      최적 운동강도 예측기
+    </a>
+    <nav aria-label="페이지 내 이동">
+      <a href="#predict">예측하기</a>
+      <a href="#how">작동 원리</a>
+      <a class="keep" href="#about">근거와 한계</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap" id="top">
+  <div class="hero">
+    <h1>내 몸에 맞는 운동강도를 숫자로 확인하세요</h1>
+    <div>
+      <p>나이와 체격, 운동경력, 주당 운동 횟수를 넣으면 심층신경망(DNN)이 12주 뒤의 체지방 감소율과 근육량 증가율을 예측하고, 두 결과가 가장 커지는 운동강도(RPE)를 알려 줍니다.</p>
+      <span class="notice">수업 프로젝트 시연입니다. 시뮬레이션 자료로 학습한 예측이며 운동 처방이 아닙니다.</span>
+    </div>
+  </div>
+
+  <section id="predict" aria-label="예측하기">
+    <div class="app">
+      <form class="panel inputs" id="form" autocomplete="off">
+        <h2>회원 정보</h2>
+        <div class="field">
+          <div class="field-head"><label for="age">나이</label><output id="age-out" for="age"></output></div>
+          <input type="range" id="age" min="18" max="59" step="1" value="32">
+        </div>
+        <div class="pair">
+          <div class="field">
+            <div class="field-head"><label for="height">키</label><output id="height-out" for="height"></output></div>
+            <input type="range" id="height" min="145" max="200" step="1" value="170">
+          </div>
+          <div class="field">
+            <div class="field-head"><label for="weight">몸무게</label><output id="weight-out" for="weight"></output></div>
+            <input type="range" id="weight" min="40" max="130" step="1" value="74">
+          </div>
+        </div>
+        <div class="bmi-line"><span>체질량지수(BMI)</span><span><strong id="bmi-out"></strong> <span id="bmi-cat"></span></span></div>
+        <fieldset class="field">
+          <legend>운동경력</legend>
+          <div class="seg">
+            <input type="radio" name="exp" id="exp1" value="1"><label for="exp1">초급</label>
+            <input type="radio" name="exp" id="exp2" value="2" checked><label for="exp2">중급</label>
+            <input type="radio" name="exp" id="exp3" value="3"><label for="exp3">고급</label>
+          </div>
+        </fieldset>
+        <fieldset class="field">
+          <legend>주당 운동빈도</legend>
+          <div class="seg">
+            <input type="radio" name="freq" id="freq2" value="2"><label for="freq2">2일</label>
+            <input type="radio" name="freq" id="freq3" value="3" checked><label for="freq3">3일</label>
+            <input type="radio" name="freq" id="freq4" value="4"><label for="freq4">4일</label>
+            <input type="radio" name="freq" id="freq5" value="5"><label for="freq5">5일</label>
+          </div>
+        </fieldset>
+        <div class="divider"></div>
+        <div class="field">
+          <div class="field-head"><label for="rpe">지금 하고 있는 운동강도</label><output id="rpe-out" for="rpe"></output></div>
+          <input type="range" id="rpe" min="4" max="10" step="0.5" value="5.5">
+          <p class="hint" id="rpe-word"></p>
+        </div>
+        <fieldset class="field">
+          <legend>운동 목표</legend>
+          <div class="seg">
+            <input type="radio" name="goal" id="goal-fat" value="0.8"><label for="goal-fat">체지방 감량</label>
+            <input type="radio" name="goal" id="goal-bal" value="0.5" checked><label for="goal-bal">균형</label>
+            <input type="radio" name="goal" id="goal-mus" value="0.2"><label for="goal-mus">근육 증가</label>
+          </div>
+        </fieldset>
+      </form>
+
+      <div class="stage" id="stage">
+        <div id="stage-canvas" role="img" aria-label="입력한 체격과 예측 결과를 반영한 3D 인체 모형. 좌우로 끌어 돌릴 수 있습니다."></div>
+        <svg id="stage-lines" aria-hidden="true"></svg>
+        <p class="stage-fallback">이 기기에서는 3D 모형을 표시할 수 없습니다. 예측 결과는 아래 수치와 곡선에서 그대로 확인할 수 있습니다.</p>
+        <div class="stage-top">
+          <div class="seg" role="radiogroup" aria-label="인체 모형에 표시할 상태">
+            <input type="radio" name="view" id="view-now" value="now"><label for="view-now">현재 체형</label>
+            <input type="radio" name="view" id="view-cur" value="cur"><label for="view-cur">지금 강도 12주</label>
+            <input type="radio" name="view" id="view-rec" value="rec" checked><label for="view-rec">권장 강도 12주</label>
+          </div>
+        </div>
+        <div class="chip" id="chip-fat"><span id="chip-fat-label"></span><b id="chip-fat-val"></b></div>
+        <div class="chip" id="chip-mus"><span id="chip-mus-label"></span><b id="chip-mus-val"></b></div>
+        <div class="stage-foot"><b id="stage-pulse"></b><span>끌어서 돌려 볼 수 있습니다. 체형 변화는 알아보기 쉽게 3배 강조한 모식도입니다.</span></div>
+      </div>
+
+      <section class="panel verdict" id="verdict" aria-live="polite">
+        <span class="cap">권장 운동강도 (RPE)</span>
+        <span class="big" id="opt-big"></span>
+        <span class="range">권장 범위 <b id="opt-range"></b></span>
+        <h2 id="verdict-title"></h2>
+        <span class="status" id="status"></span>
+        <dl class="cues">
+          <div><dt>근력운동이라면</dt><dd id="cue-rt"></dd></div>
+          <div><dt>유산소운동이라면</dt><dd id="cue-cardio"></dd></div>
+          <div><dt>심박수 기준</dt><dd id="cue-hr"></dd></div>
+        </dl>
+      </section>
+    </div>
+
+    <p class="note" id="note"></p>
+
+    <div class="detail">
+      <section class="panel chart-card">
+        <h2 class="card-title">강도를 바꾸면 결과가 어떻게 달라지나</h2>
+        <p>다른 조건은 그대로 두고 운동강도만 4에서 10까지 바꿨을 때의 예측입니다. 그래프를 누르거나 끌면 현재 강도가 바뀝니다.</p>
+        <div id="chart" role="img" aria-label="운동강도별 체지방 감소율과 근육량 증가율 예측 곡선"></div>
+      </section>
+      <section class="panel compare">
+        <h2 class="card-title">현재 강도와 권장 강도 비교</h2>
+        <div class="rows">
+          <div class="row" data-kind="fat">
+            <div class="row-name">체지방 감소율<small>12주간 체지방량이 줄어드는 비율</small></div>
+            <div class="delta" id="fat-delta"></div>
+            <div class="bars">
+              <div class="bar"><span>현재</span><i><b id="fat-cur-bar"></b></i><span id="fat-cur"></span></div>
+              <div class="bar rec"><span>권장</span><i><b id="fat-opt-bar"></b></i><span id="fat-opt"></span></div>
+            </div>
+          </div>
+          <div class="row" data-kind="muscle">
+            <div class="row-name">근육량 증가율<small>12주간 제지방량이 늘어나는 비율</small></div>
+            <div class="delta" id="mus-delta"></div>
+            <div class="bars">
+              <div class="bar"><span>현재</span><i><b id="mus-cur-bar"></b></i><span id="mus-cur"></span></div>
+              <div class="bar rec"><span>권장</span><i><b id="mus-opt-bar"></b></i><span id="mus-opt"></span></div>
+            </div>
+          </div>
+          <div class="row" data-kind="prob">
+            <div class="row-name">고반응군 확률<small>두 지표가 모두 표본 중앙값 이상일 확률</small></div>
+            <div class="delta" id="prob-delta"></div>
+            <div class="bars">
+              <div class="bar"><span>현재</span><i><b id="prob-cur-bar"></b></i><span id="prob-cur"></span></div>
+              <div class="bar rec"><span>권장</span><i><b id="prob-opt-bar"></b></i><span id="prob-opt"></span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </section>
+
+  <section class="band" id="how">
+    <h2>예측은 세 단계로 이루어집니다</h2>
+    <ol class="steps">
+      <li class="panel"><h3>회원 정보를 받습니다</h3><p>나이, 키와 몸무게로 계산한 BMI, 운동경력, 주당 운동빈도. 지금 하고 있는 강도는 비교를 위해 함께 받습니다.</p></li>
+      <li class="panel"><h3>강도마다 결과를 예측합니다</h3><p>학습된 심층신경망이 RPE 4부터 10까지 61개 강도 각각에 대해 12주 뒤 체지방 감소율과 근육량 증가율을 계산합니다.</p></li>
+      <li class="panel"><h3>가장 효과적인 강도를 고릅니다</h3><p>선택한 목표에 맞춰 두 지표를 합친 값이 가장 큰 강도를 권장하고, 앞뒤 0.5를 권장 범위로 보여 줍니다.</p></li>
+    </ol>
+  </section>
+
+  <section class="band" id="about">
+    <h2>예측의 근거와 한계</h2>
+    <div class="panel about">
+      <section>
+        <div>
+          <h3>어떤 자료로 학습했나</h3>
+          <p>Kaggle 공개 자료 <b>Gym Members Exercise Dataset</b>(작성자 Vala Khorasani)의 회원 기록 <b id="m-n"></b>건에서 나이, BMI, 운동경력 수준, 주당 운동빈도를 가져왔습니다. 작성자 설명에 따르면 이 자료는 실제 측정값이 아니라 현실적인 운동 기록을 본떠 생성한 자료입니다. 운동강도(RPE)는 같은 자료의 심박수로 여유심박수 비율을 구해 10점 척도로 바꿨습니다.</p>
+        </div>
+        <div>
+          <h3>어떤 모델인가</h3>
+          <p>입력 5개, 은닉층 3개(64, 32, 16 노드), 출력 2개로 이루어진 심층신경망입니다. 자료의 70%로 학습하고 15%로 조기 종료 시점을 정했으며, 나머지 15%로 성능을 평가했습니다. 계산은 학습된 가중치로 브라우저 안에서 이루어지고, 입력한 값은 어디에도 전송되지 않습니다.</p>
+        </div>
+      </section>
+      <section>
+        <div>
+          <h3>평가 자료에서의 성능</h3>
+          <dl class="scores">
+            <div><dt>체지방 감소율 설명력 R²</dt><dd id="m-r2f"></dd></div>
+            <div><dt>근육량 증가율 설명력 R²</dt><dd id="m-r2m"></dd></div>
+            <div><dt>고반응군 분류 정확도</dt><dd id="m-acc"></dd></div>
+            <div><dt>민감도 / 특이도</dt><dd id="m-ss"></dd></div>
+          </dl>
+        </div>
+      </section>
+      <p class="caution"><b>꼭 알아 둘 점.</b> 입력에 쓴 공개 자료가 생성 자료인 데다 12주 뒤의 변화도 담겨 있지 않아서, 체지방 감소율과 근육량 증가율은 운동과학 문헌의 용량과 반응 관계를 수식으로 옮겨 만든 <b>시뮬레이션 값</b>입니다. 그래서 이 화면은 실제 회원을 추적한 결과가 아니라 수업 과제용 시연이며, 운동 처방이나 의학적 조언으로 쓸 수 없습니다. 실제 적용에는 회원의 전후 측정 자료로 다시 학습하고 검증하는 과정이 필요합니다.</p>
+    </div>
+
+    <div class="panel share">
+      <div class="qr" role="img" aria-label="이 화면으로 연결되는 QR 코드"><svg version="1.1" viewBox="0 0 33 33" xmlns="http://www.w3.org/2000/svg"><path d="M2,2H3V3H2zM3,2H4V3H3zM4,2H5V3H4zM5,2H6V3H5zM6,2H7V3H6zM7,2H8V3H7zM8,2H9V3H8zM10,2H11V3H10zM12,2H13V3H12zM13,2H14V3H13zM15,2H16V3H15zM16,2H17V3H16zM19,2H20V3H19zM20,2H21V3H20zM24,2H25V3H24zM25,2H26V3H25zM26,2H27V3H26zM27,2H28V3H27zM28,2H29V3H28zM29,2H30V3H29zM30,2H31V3H30zM2,3H3V4H2zM8,3H9V4H8zM10,3H11V4H10zM12,3H13V4H12zM13,3H14V4H13zM16,3H17V4H16zM18,3H19V4H18zM19,3H20V4H19zM20,3H21V4H20zM21,3H22V4H21zM24,3H25V4H24zM30,3H31V4H30zM2,4H3V5H2zM4,4H5V5H4zM5,4H6V5H5zM6,4H7V5H6zM8,4H9V5H8zM10,4H11V5H10zM11,4H12V5H11zM13,4H14V5H13zM14,4H15V5H14zM15,4H16V5H15zM16,4H17V5H16zM17,4H18V5H17zM18,4H19V5H18zM20,4H21V5H20zM21,4H22V5H21zM22,4H23V5H22zM24,4H25V5H24zM26,4H27V5H26zM27,4H28V5H27zM28,4H29V5H28zM30,4H31V5H30zM2,5H3V6H2zM4,5H5V6H4zM5,5H6V6H5zM6,5H7V6H6zM8,5H9V6H8zM12,5H13V6H12zM14,5H15V6H14zM15,5H16V6H15zM17,5H18V6H17zM18,5H19V6H18zM19,5H20V6H19zM20,5H21V6H20zM24,5H25V6H24zM26,5H27V6H26zM27,5H28V6H27zM28,5H29V6H28zM30,5H31V6H30zM2,6H3V7H2zM4,6H5V7H4zM5,6H6V7H5zM6,6H7V7H6zM8,6H9V7H8zM10,6H11V7H10zM11,6H12V7H11zM14,6H15V7H14zM18,6H19V7H18zM20,6H21V7H20zM21,6H22V7H21zM24,6H25V7H24zM26,6H27V7H26zM27,6H28V7H27zM28,6H29V7H28zM30,6H31V7H30zM2,7H3V8H2zM8,7H9V8H8zM12,7H13V8H12zM13,7H14V8H13zM14,7H15V8H14zM16,7H17V8H16zM18,7H19V8H18zM24,7H25V8H24zM30,7H31V8H30zM2,8H3V9H2zM3,8H4V9H3zM4,8H5V9H4zM5,8H6V9H5zM6,8H7V9H6zM7,8H8V9H7zM8,8H9V9H8zM10,8H11V9H10zM12,8H13V9H12zM14,8H15V9H14zM16,8H17V9H16zM18,8H19V9H18zM20,8H21V9H20zM22,8H23V9H22zM24,8H25V9H24zM25,8H26V9H25zM26,8H27V9H26zM27,8H28V9H27zM28,8H29V9H28zM29,8H30V9H29zM30,8H31V9H30zM13,9H14V10H13zM15,9H16V10H15zM16,9H17V10H16zM18,9H19V10H18zM20,9H21V10H20zM21,9H22V10H21zM22,9H23V10H22zM2,10H3V11H2zM5,10H6V11H5zM6,10H7V11H6zM7,10H8V11H7zM8,10H9V11H8zM9,10H10V11H9zM10,10H11V11H10zM13,10H14V11H13zM14,10H15V11H14zM16,10H17V11H16zM17,10H18V11H17zM18,10H19V11H18zM19,10H20V11H19zM23,10H24V11H23zM26,10H27V11H26zM28,10H29V11H28zM29,10H30V11H29zM30,10H31V11H30zM5,11H6V12H5zM6,11H7V12H6zM7,11H8V12H7zM10,11H11V12H10zM12,11H13V12H12zM13,11H14V12H13zM15,11H16V12H15zM16,11H17V12H16zM17,11H18V12H17zM19,11H20V12H19zM20,11H21V12H20zM21,11H22V12H21zM25,11H26V12H25zM26,11H27V12H26zM28,11H29V12H28zM29,11H30V12H29zM4,12H5V13H4zM5,12H6V13H5zM6,12H7V13H6zM7,12H8V13H7zM8,12H9V13H8zM10,12H11V13H10zM12,12H13V13H12zM14,12H15V13H14zM15,12H16V13H15zM17,12H18V13H17zM18,12H19V13H18zM19,12H20V13H19zM20,12H21V13H20zM22,12H23V13H22zM24,12H25V13H24zM25,12H26V13H25zM28,12H29V13H28zM2,13H3V14H2zM4,13H5V14H4zM7,13H8V14H7zM10,13H11V14H10zM12,13H13V14H12zM14,13H15V14H14zM16,13H17V14H16zM19,13H20V14H19zM22,13H23V14H22zM24,13H25V14H24zM27,13H28V14H27zM30,13H31V14H30zM2,14H3V15H2zM5,14H6V15H5zM7,14H8V15H7zM8,14H9V15H8zM9,14H10V15H9zM10,14H11V15H10zM14,14H15V15H14zM17,14H18V15H17zM18,14H19V15H18zM21,14H22V15H21zM24,14H25V15H24zM25,14H26V15H25zM30,14H31V15H30zM3,15H4V16H3zM4,15H5V16H4zM5,15H6V16H5zM6,15H7V16H6zM7,15H8V16H7zM11,15H12V16H11zM14,15H15V16H14zM15,15H16V16H15zM17,15H18V16H17zM18,15H19V16H18zM19,15H20V16H19zM20,15H21V16H20zM23,15H24V16H23zM24,15H25V16H24zM25,15H26V16H25zM26,15H27V16H26zM27,15H28V16H27zM28,15H29V16H28zM29,15H30V16H29zM30,15H31V16H30zM5,16H6V17H5zM7,16H8V17H7zM8,16H9V17H8zM10,16H11V17H10zM12,16H13V17H12zM13,16H14V17H13zM17,16H18V17H17zM18,16H19V17H18zM19,16H20V17H19zM21,16H22V17H21zM22,16H23V17H22zM24,16H25V17H24zM25,16H26V17H25zM26,16H27V17H26zM28,16H29V17H28zM30,16H31V17H30zM2,17H3V18H2zM4,17H5V18H4zM6,17H7V18H6zM7,17H8V18H7zM9,17H10V18H9zM10,17H11V18H10zM11,17H12V18H11zM12,17H13V18H12zM13,17H14V18H13zM16,17H17V18H16zM17,17H18V18H17zM18,17H19V18H18zM22,17H23V18H22zM23,17H24V18H23zM24,17H25V18H24zM25,17H26V18H25zM26,17H27V18H26zM28,17H29V18H28zM30,17H31V18H30zM3,18H4V19H3zM4,18H5V19H4zM5,18H6V19H5zM6,18H7V19H6zM7,18H8V19H7zM8,18H9V19H8zM9,18H10V19H9zM12,18H13V19H12zM13,18H14V19H13zM15,18H16V19H15zM16,18H17V19H16zM17,18H18V19H17zM18,18H19V19H18zM20,18H21V19H20zM21,18H22V19H21zM22,18H23V19H22zM27,18H28V19H27zM2,19H3V20H2zM3,19H4V20H3zM4,19H5V20H4zM5,19H6V20H5zM7,19H8V20H7zM10,19H11V20H10zM11,19H12V20H11zM13,19H14V20H13zM15,19H16V20H15zM17,19H18V20H17zM20,19H21V20H20zM21,19H22V20H21zM22,19H23V20H22zM26,19H27V20H26zM28,19H29V20H28zM29,19H30V20H29zM2,20H3V21H2zM3,20H4V21H3zM4,20H5V21H4zM8,20H9V21H8zM9,20H10V21H9zM10,20H11V21H10zM11,20H12V21H11zM12,20H13V21H12zM14,20H15V21H14zM17,20H18V21H17zM18,20H19V21H18zM21,20H22V21H21zM23,20H24V21H23zM24,20H25V21H24zM26,20H27V21H26zM27,20H28V21H27zM30,20H31V21H30zM2,21H3V22H2zM3,21H4V22H3zM4,21H5V22H4zM11,21H12V22H11zM15,21H16V22H15zM23,21H24V22H23zM24,21H25V22H24zM27,21H28V22H27zM28,21H29V22H28zM2,22H3V23H2zM3,22H4V23H3zM4,22H5V23H4zM6,22H7V23H6zM7,22H8V23H7zM8,22H9V23H8zM10,22H11V23H10zM12,22H13V23H12zM13,22H14V23H13zM15,22H16V23H15zM17,22H18V23H17zM19,22H20V23H19zM21,22H22V23H21zM22,22H23V23H22zM23,22H24V23H23zM24,22H25V23H24zM25,22H26V23H25zM26,22H27V23H26zM27,22H28V23H27zM28,22H29V23H28zM29,22H30V23H29zM10,23H11V24H10zM11,23H12V24H11zM15,23H16V24H15zM16,23H17V24H16zM17,23H18V24H17zM22,23H23V24H22zM26,23H27V24H26zM27,23H28V24H27zM2,24H3V25H2zM3,24H4V25H3zM4,24H5V25H4zM5,24H6V25H5zM6,24H7V25H6zM7,24H8V25H7zM8,24H9V25H8zM10,24H11V25H10zM12,24H13V25H12zM13,24H14V25H13zM14,24H15V25H14zM15,24H16V25H15zM17,24H18V25H17zM18,24H19V25H18zM20,24H21V25H20zM21,24H22V25H21zM22,24H23V25H22zM24,24H25V25H24zM26,24H27V25H26zM27,24H28V25H27zM2,25H3V26H2zM8,25H9V26H8zM10,25H11V26H10zM11,25H12V26H11zM14,25H15V26H14zM15,25H16V26H15zM19,25H20V26H19zM20,25H21V26H20zM21,25H22V26H21zM22,25H23V26H22zM26,25H27V26H26zM29,25H30V26H29zM30,25H31V26H30zM2,26H3V27H2zM4,26H5V27H4zM5,26H6V27H5zM6,26H7V27H6zM8,26H9V27H8zM10,26H11V27H10zM11,26H12V27H11zM12,26H13V27H12zM13,26H14V27H13zM14,26H15V27H14zM15,26H16V27H15zM18,26H19V27H18zM21,26H22V27H21zM22,26H23V27H22zM23,26H24V27H23zM24,26H25V27H24zM25,26H26V27H25zM26,26H27V27H26zM27,26H28V27H27zM29,26H30V27H29zM2,27H3V28H2zM4,27H5V28H4zM5,27H6V28H5zM6,27H7V28H6zM8,27H9V28H8zM10,27H11V28H10zM12,27H13V28H12zM13,27H14V28H13zM15,27H16V28H15zM16,27H17V28H16zM17,27H18V28H17zM21,27H22V28H21zM23,27H24V28H23zM25,27H26V28H25zM30,27H31V28H30zM2,28H3V29H2zM4,28H5V29H4zM5,28H6V29H5zM6,28H7V29H6zM8,28H9V29H8zM12,28H13V29H12zM16,28H17V29H16zM17,28H18V29H17zM20,28H21V29H20zM22,28H23V29H22zM23,28H24V29H23zM25,28H26V29H25zM26,28H27V29H26zM28,28H29V29H28zM29,28H30V29H29zM30,28H31V29H30zM2,29H3V30H2zM8,29H9V30H8zM14,29H15V30H14zM20,29H21V30H20zM26,29H27V30H26zM27,29H28V30H27zM28,29H29V30H28zM30,29H31V30H30zM2,30H3V31H2zM3,30H4V31H3zM4,30H5V31H4zM5,30H6V31H5zM6,30H7V31H6zM7,30H8V31H7zM8,30H9V31H8zM10,30H11V31H10zM11,30H12V31H11zM12,30H13V31H12zM15,30H16V31H15zM17,30H18V31H17zM22,30H23V31H22zM24,30H25V31H24zM25,30H26V31H25z" id="qr-path" fill="#000000" fill-opacity="1" fill-rule="nonzero" stroke="none"/></svg></div>
+      <div class="share-text">
+        <h2>휴대폰으로 열어 보기</h2>
+        <p>카메라로 QR 코드를 비추면 이 화면이 바로 열립니다.</p>
+        <code id="share-url">https://hyunluck.github.io/rpe-predictor/</code>
+        <button class="btn" type="button" id="copy-btn">주소 복사</button>
+      </div>
+    </div>
+  </section>
+
+  <footer>회원 특성에 따른 최적 운동강도 예측 DNN 개발, 기말 프로젝트 시연 화면</footer>
+</main>
+
+<div class="dock" id="dock">
+  <div><span class="d-label">권장 운동강도</span><span class="d-val" id="dock-val"></span><span class="d-word" id="dock-word"></span></div>
+  <a href="#verdict">결과 보기</a>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const MODEL = {"x_mean":[38.762115478515625,24.750865936279297,1.8399410247802734,3.3641700744628906,6.97753381729126],"x_sd":[11.926568984985352,6.407936096191406,0.7524340152740479,0.9430840015411377,1.4531879425048828],"y_mean":[5.639284133911133,1.7932610511779785],"y_sd":[2.3582489490509033,0.8257529735565186],"layers":[{"W":[[0.30485,0.39548,-0.05897,0.51885,-0.05644],[0.0365,-0.06269,0.31088,0.34909,-0.41726],[0.31859,0.19608,0.34049,-0.01167,0.28912],[-0.06565,0.35404,0.04434,-0.18497,0.01059],[-0.3156,-0.06764,-0.08493,0.19258,-0.50003],[-0.23906,-0.16111,-0.30243,-0.00288,-0.56231],[0.41576,-0.53152,0.28571,0.08936,-0.1914],[0.3183,0.19642,0.44614,0.01747,-0.12208],[0.05329,0.05036,0.34162,0.43756,0.40895],[-0.32079,0.33201,0.14394,0.28412,-0.50439],[-0.47498,-0.17872,-0.44271,0.36339,0.06613],[0.22681,0.18987,-0.09601,0.38578,-0.26219],[0.07642,-0.34395,-0.02541,-0.2452,0.2769],[-0.1021,0.33506,-0.28893,-0.25864,-0.32651],[0.21135,0.21556,0.53433,-0.42943,-0.57013],[-0.5136,-0.28502,0.09771,0.22885,0.37264],[-0.11599,-0.12467,0.17584,-0.18956,0.4645],[-0.1011,0.25313,-0.44744,-0.20207,0.08587],[0.06905,0.02495,0.32699,0.21766,-0.45262],[-0.32537,0.40403,-0.25901,-0.21007,-0.46087],[-0.24793,0.1348,-0.04547,-0.31233,-0.09239],[-0.1915,-0.60191,-0.18405,-0.42755,-0.36553],[0.45497,0.09816,0.0055,-0.56241,-0.34115],[-0.06378,-0.07509,-0.5152,-0.29035,-0.3088],[0.00531,-0.41063,-0.11119,-0.34104,-0.2987],[-0.334,-0.12806,-0.37107,0.44201,-0.03018],[0.34412,0.11645,-0.42364,0.35844,-0.01533],[-0.1898,-0.51335,-0.49296,0.10146,-0.03349],[0.09013,-0.43806,0.18592,-0.51753,-0.23721],[0.13758,0.27685,0.39916,0.22962,-0.56514],[0.07929,-0.10572,-0.13982,-0.24259,0.69031],[-0.32937,0.28606,0.12941,0.17531,-0.25699],[0.40755,0.16536,-0.12715,-0.44094,0.43321],[-0.11749,-0.13821,0.45474,0.00941,-0.39899],[-0.32473,0.0207,0.33922,-0.11004,-0.45301],[-0.08632,-0.34204,0.13818,0.33749,-0.45445],[0.08332,0.3684,-0.02776,-0.16655,0.49447],[0.20706,0.13394,-0.18824,-0.09546,0.3532],[-0.06989,0.02235,0.35467,0.3961,-0.14669],[-0.03091,-0.05366,-0.12767,0.11327,0.21363],[-0.33173,-0.10021,0.45707,0.24367,-0.02251],[-0.27824,-0.35343,-0.46477,-0.19613,0.04808],[0.24641,0.29331,-0.34833,-0.0365,0.11897],[0.47622,-0.0704,-0.16539,0.18071,-0.28052],[-0.33594,0.25061,-0.15062,-0.09523,-0.61776],[0.19497,0.31412,0.19032,-0.3314,-0.60724],[-0.3252,0.52731,0.16728,0.51243,0.2988],[0.17415,0.00743,-0.47947,-0.52827,-0.50537],[0.1259,-0.39344,-0.12686,-0.38721,0.09162],[-0.17602,-0.31716,-0.0567,-0.2613,0.4238],[-0.13125,-0.43017,0.06544,-0.23963,-0.23806],[-0.54378,0.26373,-0.35925,0.28443,0.10941],[0.39434,-0.41223,0.16884,-0.31879,0.362],[0.47093,-0.12955,0.04911,-0.1091,-0.54251],[0.32637,-0.49631,0.16349,0.24646,0.54222],[-0.11405,-0.36222,0.0618,0.19386,-0.60948],[-0.19299,-0.31307,0.02531,-0.2816,-0.39963],[-0.1365,-0.47127,0.37782,0.18801,-0.12528],[0.18776,-0.3105,-0.44111,-0.42531,0.36475],[-0.34446,-0.40921,0.02357,-0.01678,-0.2348],[7e-05,-0.06476,-0.09914,-0.27537,-0.35663],[0.39454,-0.30057,-0.13601,-0.31104,0.2408],[0.39108,0.20219,-0.4338,0.20907,0.69036],[0.12905,0.45442,0.48879,-0.05067,0.28483]],"b":[-0.19151,-0.15122,0.19002,0.35155,-0.27933,-0.28061,-0.34349,-0.29792,-0.33266,-0.06315,0.41256,0.18419,-0.28277,-0.39305,0.33293,-0.33824,-0.09668,0.33022,-0.22175,0.0727,-0.02593,-0.09201,-0.22414,-0.25691,-0.33725,-0.22021,0.62286,-0.21607,-0.18824,0.17141,0.13811,0.46805,0.23259,0.29446,-0.28126,0.13802,0.14324,-0.08351,-0.17446,0.55739,-0.10558,-0.18686,-0.55835,0.10272,0.23518,0.09335,-0.04988,-0.19091,-0.35726,0.0732,0.44871,0.31475,-0.17432,0.04185,-0.3221,-0.21678,0.19137,0.42293,0.38376,-0.32968,0.57596,-0.20528,1e-05,0.31041]},{"W":[[0.00462,0.12101,-0.03525,0.03464,0.04391,-0.0631,0.05547,-0.04366,0.10139,0.14992,0.01585,0.01035,-0.06445,0.05565,0.13389,-0.12263,-0.02181,0.12087,-0.01493,0.04151,-0.02239,-0.18071,0.03094,-0.02194,-0.06104,-0.08644,0.07586,-0.12053,0.08455,0.12243,0.09359,0.02064,-0.0021,0.08676,-0.18601,-0.08131,0.0286,-0.04556,-0.05623,0.1464,0.12604,-0.02713,0.01976,-0.09205,0.02742,0.12941,0.08811,0.01809,0.03155,0.00708,-0.17208,0.12938,0.0903,0.04073,-0.02664,-0.0504,-0.18564,0.11849,0.02071,-0.18016,0.15491,0.08535,-0.13746,0.16949],[0.14364,-0.03675,0.06012,-0.05704,-0.15068,-0.01782,-0.04477,0.04983,-0.05882,0.26117,0.0544,0.00851,0.10295,0.00167,0.02367,-0.16954,0.05352,-0.01425,-0.06305,-0.05737,0.08851,0.184,0.09293,0.12617,0.07695,0.06326,0.01931,0.19865,-0.01242,0.01237,0.0573,0.08283,0.13364,-0.01719,-0.16159,0.05042,-0.06287,-0.05839,0.11762,0.0768,0.11295,0.21786,0.00291,0.0308,0.07066,0.00909,0.01543,0.02336,0.14904,0.18098,0.02749,-0.00737,0.12578,-0.13411,0.01452,0.04653,0.13904,0.11156,0.0219,-0.01441,0.01811,0.08506,-0.04882,-0.02127],[0.16528,-0.08821,-0.02978,-0.05543,0.10752,-0.20969,0.10612,0.09818,0.15499,-0.15444,0.01704,-0.03382,0.15713,-0.04155,-0.07246,0.18885,0.08438,0.13089,0.1135,-0.1465,-0.01953,0.02209,0.06602,-0.20231,-0.21317,0.01579,-0.05628,0.13571,-0.13555,-0.13395,0.09865,-0.11888,0.19053,-0.17532,0.07456,-0.02349,0.26243,0.1646,0.03735,0.07537,0.01522,0.13343,0.23134,-0.11955,-0.24116,-0.07346,0.19927,-0.03121,0.13064,0.16012,-0.17421,0.00359,-0.14556,-0.15945,-0.00414,-0.04038,-0.24905,-0.24266,-0.03355,-0.14937,-0.29455,0.0897,0.34787,-0.00857],[-0.00501,0.09027,0.01215,0.03884,0.23475,0.0759,0.094,0.1469,0.05048,0.19538,-0.17961,0.0701,0.0788,0.0957,0.18385,-0.02225,-0.08777,-0.05766,-0.03551,0.02271,0.09674,0.04264,0.1214,0.05788,0.10858,-0.06336,-0.14424,0.0956,0.06778,0.02186,-0.091,0.09361,0.06992,0.21661,0.19649,-0.05114,-0.04777,0.00875,0.11245,-0.03266,0.06485,-0.0299,-0.0091,0.0618,0.12301,0.1029,-0.07369,-0.06535,0.09836,-0.07893,-0.0175,-0.01572,0.05799,0.0337,-0.0809,0.01477,0.05542,0.14025,-0.04907,-0.02355,-0.03565,0.01922,-0.25668,0.09333],[0.06197,-0.14078,0.09612,0.1599,-0.2824,-0.18447,-0.11334,-0.10859,-0.07364,-0.00221,0.21228,0.00513,0.03585,0.07373,-0.04502,0.09145,-0.05369,0.01164,-0.09953,0.18143,-0.04078,0.05457,-0.08483,0.15356,-0.06681,0.10674,0.18698,0.00169,-0.00381,-0.1048,-0.03822,0.13509,0.15917,0.00665,-0.25836,0.081,-0.04821,-0.07689,-0.11858,0.10436,0.1044,0.04143,-0.10695,0.10321,0.02671,0.12656,-0.07075,0.04623,-0.14135,-0.04625,0.126,0.24377,-0.01749,0.10524,-0.01702,-0.0823,0.1531,0.1497,0.00273,0.10827,0.1522,-0.10517,-0.17053,-0.10034],[0.01505,-0.09317,0.09997,0.10479,-0.20241,-0.09279,0.05014,0.05484,0.0776,-0.09842,0.22286,0.20995,-0.2466,-0.04287,-0.00923,-0.0145,-0.04205,0.11004,-0.01332,0.15205,-0.00359,-0.02172,0.19352,0.01596,-0.25423,-0.05023,0.20861,-0.32073,-0.19963,0.09662,-0.07308,0.20117,-0.10354,-0.0691,-0.13144,0.14207,0.00041,-0.11881,0.07321,0.25515,-0.00978,-0.14869,0.0337,-0.01018,-0.00149,0.14941,0.04962,0.12522,-0.20052,-0.09382,0.13181,0.06939,0.06555,0.11051,-0.06329,-0.00583,-0.12447,0.07262,-0.02498,-0.33999,-0.06145,0.07141,-0.14546,-0.0942],[-0.04019,0.15824,0.1368,0.14052,0.00843,-0.00263,0.10264,0.00919,-0.02139,0.10655,-0.01008,0.06053,0.12673,-0.02546,0.1431,0.01522,0.0096,-0.06761,0.08027,0.05216,-0.05663,0.12815,0.0288,0.11394,0.08219,-0.18226,0.17526,-0.0406,-0.04821,0.07074,0.01489,0.1988,0.05134,0.11536,-0.11028,0.09483,0.06318,-0.00259,0.07618,0.15555,0.13422,0.00535,0.01804,0.02707,0.09667,0.14269,0.11313,-0.05496,0.14165,0.12074,-0.08077,0.13349,0.21771,0.12262,-0.01992,-0.03675,-0.13062,0.04228,0.13611,-0.20311,0.05669,0.12571,0.16166,0.08018],[0.02942,-0.03635,-0.00819,0.04811,0.03307,0.12668,0.13793,-0.0059,0.13713,-0.18028,-0.09702,-0.13706,0.05823,-0.07045,0.04399,0.00739,0.09172,0.16671,0.12213,-0.06441,-0.1038,0.14873,-0.07423,0.03985,0.23075,0.02612,0.15988,0.21336,0.18944,-0.1284,0.21195,-0.12183,0.03306,0.11417,0.20156,0.07255,0.14183,0.04925,-0.02405,0.13122,0.00917,0.07682,0.07077,0.03634,0.0236,-0.01359,0.12776,0.01268,0.19242,0.1204,0.08286,0.01582,0.1319,0.20827,0.20879,0.11018,0.00852,0.01807,0.06106,0.0574,0.0258,0.10578,0.2743,0.06387],[0.01132,0.01043,0.04099,0.05285,0.0771,-0.04702,0.12765,-0.01289,0.00322,0.21776,-0.25546,0.09285,0.12154,0.02465,0.03386,-0.06161,0.1009,-0.02938,0.08055,0.09542,-0.03035,0.08346,-0.15524,-0.11148,0.14996,-0.2579,-0.0054,-0.02934,0.11291,0.13641,0.00442,0.17033,-0.25253,0.09535,0.01877,-0.02145,-0.17878,-0.39002,0.05836,-0.04071,0.01106,-0.0366,-0.25789,-0.10437,0.11221,0.0631,0.06566,-0.24393,-0.02519,-0.03481,-0.2145,-0.04421,0.17048,-0.06626,-0.07422,-0.09882,-0.18687,0.05412,0.0304,-0.44813,-0.10544,0.11057,-0.1976,0.09445],[-0.04698,-0.10756,-0.1186,0.06694,-0.14159,0.02909,-0.03819,-0.03398,-0.0931,0.01917,0.11583,0.11942,0.01289,0.01126,0.08136,0.00536,-0.05889,0.13093,-0.02541,0.1712,0.03983,-0.02289,0.15177,0.15988,-0.1816,0.05607,-0.0088,-0.07013,-0.0032,-0.03251,-0.02304,0.11865,0.05004,-0.27674,-0.09493,-0.18837,0.01672,-0.03065,0.01474,-0.05686,0.05393,-0.01784,-0.0613,0.08315,-0.01636,-0.02248,-0.01481,0.04328,0.03506,-0.04344,0.05324,0.05273,-0.02757,0.01181,-0.19817,-0.07301,-0.08115,0.00667,0.10007,0.0487,-0.07487,0.06516,-0.18144,-0.09264],[0.17717,-0.04802,0.11676,-0.05507,-0.14871,-0.07958,0.12581,-0.07608,0.09933,-0.18501,0.07341,0.10722,0.03001,-0.05404,-0.21114,0.03487,-0.10648,0.14034,-0.04217,0.05288,-0.03688,-0.00398,-0.1126,0.02704,0.09369,0.01365,0.17305,-0.01879,0.0672,-0.18566,0.14246,-0.01278,0.02913,-0.17745,-0.40286,-0.09837,-0.03281,0.10233,0.07957,0.19098,-0.09587,0.04226,-0.08559,0.15694,0.02824,-0.07819,0.23176,0.07872,0.06065,0.06407,0.00923,0.13308,-0.00555,0.01454,0.02701,-0.16296,0.01596,-0.01345,-0.07353,-0.11911,0.01362,0.08948,0.19995,0.12543],[-0.03751,-0.10919,-0.01842,0.12965,-0.24501,-0.03493,0.01149,-0.05604,-0.17686,0.15469,0.15002,0.16081,-0.14343,0.12849,-0.15298,0.09301,-0.14166,0.16041,-0.00978,0.10243,0.01862,0.09993,0.02966,-0.02055,-0.09071,0.18617,0.09286,0.04392,-0.01264,0.08749,0.03487,0.11128,-0.0604,-0.12849,-0.16333,-0.02925,0.01751,-0.231,0.05049,0.21235,0.08049,0.05641,-0.08613,0.20177,0.0374,-0.11207,0.11122,0.05856,0.03871,0.08054,0.0154,0.01307,-0.0571,0.01775,-0.06389,-0.21195,0.09326,0.00376,0.00572,-0.07445,0.17058,-0.00294,-0.28435,0.04258],[0.12487,0.13091,0.03872,0.06281,0.21797,0.19919,-0.12483,0.1745,0.00618,0.27844,0.02858,0.17003,0.20519,0.03348,-0.00727,-0.16953,0.0158,0.02166,0.13267,-0.00238,-0.08263,0.22941,0.0504,0.11634,0.24021,0.05679,0.16091,0.32302,0.2302,0.19071,0.14823,-0.07319,0.17364,0.05569,0.05978,0.04731,0.14369,0.24851,0.03355,0.16671,0.04642,0.12666,-0.05603,-0.16201,0.0034,0.00818,0.0165,0.01302,0.20638,0.14332,0.0815,0.02254,0.19538,-0.15405,0.12766,0.12853,0.2455,0.10722,0.3187,0.11888,0.17477,0.30315,0.05793,0.2822],[0.17904,0.05265,0.07411,-0.11611,-0.05789,0.09235,-0.06144,-0.04739,0.06519,-0.09105,0.07799,0.1209,0.14516,-0.13341,0.04719,0.02858,0.05284,-0.00098,0.17059,-0.1003,-0.11625,0.16549,-0.0188,0.11506,0.04552,0.08049,0.01959,0.12034,0.22209,0.02932,-0.015,-0.0814,0.02599,0.03634,0.0677,-0.06403,-0.06905,0.06055,-0.00302,0.09946,-0.00811,0.14685,0.094,-0.11558,-0.00917,0.10284,-0.11995,0.00017,0.24463,0.18693,0.03989,-0.06403,0.02694,-0.15426,0.05212,0.12475,0.1191,0.07746,-0.0166,0.29321,0.1769,0.08149,0.05579,0.05227],[0.00561,-0.04184,0.03072,-0.05541,-0.13385,0.1082,0.03258,-0.10357,0.07896,0.00669,0.13737,0.05164,0.19123,-0.02108,0.01786,0.09279,-0.11447,-0.04955,0.03786,0.09813,-0.04473,0.10031,-0.02678,0.05546,0.01458,0.09592,0.14948,-0.03479,0.14549,-0.06563,0.12956,0.06288,0.13667,-0.07051,0.12227,-0.03581,0.03938,0.08979,-0.13258,0.06582,-0.1128,0.03491,0.03099,0.06271,-0.11817,-0.16996,0.08487,0.17595,-0.00843,0.1066,-0.00537,-0.01789,0.1714,0.11667,0.00894,0.11445,0.19299,0.00802,0.18182,0.06366,0.03026,-0.01241,0.11524,0.04817],[0.00855,-0.01827,-0.04008,0.09941,-0.21572,-0.11334,-0.03013,-0.01196,0.01717,0.09794,0.18045,0.09911,-0.11535,0.13824,0.06272,-0.05476,-0.09636,0.08225,-0.10326,0.09095,0.09213,-0.12509,0.00276,0.00416,-0.01137,0.20761,0.10649,0.11041,-0.12623,-0.03616,-0.02076,0.12824,0.10124,0.0337,-0.0788,0.10261,0.03936,-0.21934,0.14631,-0.00352,0.13449,0.0212,-0.17971,0.09362,0.04984,-0.04267,-0.02573,0.07023,0.03608,-0.05256,0.1065,0.12581,0.0353,0.04873,-0.11829,-0.22401,-0.06017,-0.03857,-0.03072,-0.03591,-0.01879,-0.06355,-0.17222,0.02926],[-0.16325,-0.02097,-0.10033,0.08214,-0.00601,-0.03757,-0.10943,-0.01877,-0.11706,0.01272,-0.2455,0.03246,-0.01032,0.14853,0.11987,-0.15047,0.00056,-0.10383,1e-05,0.03489,0.04057,-0.14256,0.22338,0.00909,0.00912,-0.30565,-0.1838,-0.12596,0.08286,0.13607,-0.3549,0.04314,-0.07871,0.06239,0.15041,-0.12774,-0.14787,-0.12903,-0.11556,-0.16283,-0.10254,-0.24338,0.06613,-0.08026,0.13016,0.23015,-0.13245,-0.03837,-0.12024,-0.03728,0.05159,-0.25456,-0.29858,0.13361,0.01242,-0.03581,-0.03606,-0.13095,-0.06865,0.07368,0.11491,-0.13041,-0.04386,-0.00316],[0.01037,0.15007,-0.08808,0.05983,-0.14328,0.01179,-0.00062,-0.03033,-0.0225,0.01098,-0.00403,-0.05095,-0.04947,-0.02978,-0.01204,0.06972,-0.03446,0.18366,-0.00013,-0.0409,-0.02846,-0.03616,-0.0944,-0.05632,-0.15177,0.14733,0.15106,0.14205,0.19156,-0.06739,0.04428,-0.08889,0.08504,-0.11745,-0.06437,0.08094,0.04393,0.02337,-0.04701,0.19709,0.05211,0.12265,-0.04385,0.16922,0.0801,0.0139,0.09524,0.03445,0.08697,0.05589,0.17693,0.18702,0.03023,0.01012,0.01299,0.04702,0.13187,0.05531,0.15258,0.15699,-0.00629,-0.01211,-0.04349,-0.09118],[-0.0053,-0.02156,0.00529,0.05965,-0.12721,0.00261,0.03497,0.13605,0.02603,0.10655,0.12562,0.10774,-0.13659,-0.00179,0.02595,-0.02832,0.0675,0.10184,0.06724,0.08593,0.01232,-0.15364,-0.01641,0.03409,-0.09862,0.09624,0.19718,-0.09778,-0.14144,0.03205,-0.08028,0.13807,-0.01391,0.03418,-0.12774,0.04628,-0.07074,-0.1899,0.06958,0.09471,-0.02444,0.07269,-0.08394,-0.01175,0.03365,0.04951,-0.09474,0.05311,-0.12795,0.03973,-0.01481,0.14313,0.10043,0.06443,-0.07912,-0.05802,-0.06319,-0.02603,0.05795,-0.17049,-0.02427,-0.07625,-0.25878,0.17113],[-0.04763,0.04023,-0.09687,0.07959,-0.12794,-0.01072,-0.2153,-0.00852,-0.04844,0.20252,0.07009,0.15383,-0.05001,-0.02399,0.09784,-0.16334,-0.06998,0.03493,0.05094,0.05483,-0.07835,0.01718,0.14342,0.14466,0.07431,0.00742,0.2018,-0.10289,0.03729,0.10775,0.08027,0.02387,0.01629,0.00106,-0.24694,-0.09917,-0.1454,-0.04437,0.08095,0.14702,0.0354,0.0395,-0.10135,0.05546,0.05454,0.0101,0.15312,0.0026,0.07275,-0.10853,0.06329,0.02015,0.06984,-0.088,0.02093,-0.25812,0.12094,-0.05072,0.13287,-0.07836,0.08552,-0.02354,-0.05566,0.10056],[-0.14581,-0.01314,-0.16428,0.04504,0.14229,0.09477,0.01539,-0.01167,-0.1598,0.06949,0.00948,0.08235,0.03554,-0.12122,0.18618,-0.11713,-0.04798,-0.06997,0.10517,0.15062,0.04477,0.13864,-0.03724,0.01441,0.00277,-0.01944,-0.13149,0.00468,0.16871,0.11202,-0.11302,-0.06406,0.00554,0.082,0.12839,-0.02494,-0.20252,-0.08081,0.05481,-0.1399,0.02036,0.0418,0.05074,0.03551,0.06495,0.17267,-0.03966,0.19265,0.0134,0.06768,0.16983,-0.23616,0.09312,0.11133,0.08635,0.05186,0.10512,0.04771,-0.10419,-0.08048,0.04394,0.13214,-0.00991,-0.1499],[0.04947,-0.06923,-0.06341,0.11681,-0.10982,-0.14936,-0.0366,-0.00891,-0.02569,-0.0123,0.00991,0.20099,-0.05536,0.07877,-0.04759,0.04223,-0.03502,0.08862,-0.01815,0.15776,-0.00099,0.00193,0.22718,0.19412,-0.14557,0.21373,0.1755,-0.06804,0.0567,-0.03698,-0.06219,0.17886,-0.10854,-0.10927,-0.32959,-0.03407,-0.22044,-0.13895,0.02246,0.15765,0.0414,0.06042,-0.01989,0.05387,-0.05512,0.04457,0.0999,0.06394,-0.04092,-0.17148,-0.04775,0.00543,0.07299,0.03521,-0.17654,-0.13661,-0.00901,0.01695,0.05075,0.06525,-0.06792,-0.05133,-0.1554,-0.14912],[-0.04811,0.14878,0.0411,-0.02827,0.17403,0.0939,0.2236,0.04841,0.02089,-0.01203,-0.01912,-0.01412,0.13902,-0.01737,0.04828,0.00699,0.13725,-0.06053,0.0917,-0.07396,-0.04389,0.17126,-0.00395,0.09775,0.13967,-0.17245,-0.10142,0.1948,0.04071,0.14107,0.1406,0.05815,0.14534,0.04365,0.27507,-0.06894,0.07613,0.22984,0.08415,-0.06423,-0.009,-0.02733,0.18308,-0.02894,0.03635,0.10496,0.13691,-0.07719,0.10885,0.12674,0.0457,-0.14668,-0.00944,0.06221,0.14765,0.18973,0.10764,-0.12308,0.0973,-0.07236,0.06984,0.23571,0.22088,0.16899],[-0.03685,-0.00097,-0.04466,0.03579,-0.00581,-0.00674,0.0,-0.00163,0.0,0.00067,-0.00538,-0.00045,0.0,0.05561,0.01635,-0.0,-0.0,0.00357,-0.00048,0.00083,-0.03183,0.00203,-0.00373,-0.00764,0.00066,-0.00265,0.05224,-0.00111,0.0,-0.01325,-0.00584,-0.01784,0.04544,-0.00208,-0.00244,-0.00107,-0.06589,-0.00647,-0.00109,-0.01048,-0.00134,-0.0029,0.05124,-0.04021,0.02153,-0.08901,-0.00333,-0.00699,0.0,-0.0,-0.01772,0.0019,0.0,-0.01092,-0.0,0.0,0.00068,0.0,-0.07335,-0.0,-0.00362,-0.00022,0.06164,-0.04205],[0.00405,-0.03966,-0.03794,-0.09292,0.2517,0.16685,0.14551,-0.03133,0.05634,0.19536,-0.14609,0.03799,-0.05334,0.00584,0.03768,-0.13088,0.10729,-0.18934,0.18721,0.08369,0.10413,0.05931,0.11751,0.01163,0.1811,0.0727,-0.12895,0.01705,0.28142,0.02066,-0.1403,0.06364,-0.06538,0.08613,0.11167,0.12112,-0.221,-0.10213,0.06868,-0.0284,0.03056,0.04629,-0.10821,0.04423,0.05636,0.04171,-0.11949,0.16679,0.10411,0.08172,0.17947,-0.16247,-0.01135,0.06132,-0.05484,0.21582,0.02558,0.00523,0.04569,0.19366,0.14548,0.06539,0.0275,0.07301],[0.03422,0.02607,-0.0362,-0.00179,0.15431,-0.09569,0.1713,0.13076,0.21445,-0.11833,-0.05692,-0.18236,0.12074,0.01714,-0.10201,0.14663,0.10922,0.00169,0.13372,-0.22841,-0.06347,-0.17558,-0.02909,-0.23154,-0.17311,0.01677,-0.0043,0.05246,0.00537,-0.08349,0.15975,-0.17702,0.20697,-0.00974,0.17726,0.03553,0.18793,0.18284,0.19823,-0.01543,0.16271,0.15725,0.09003,-0.1331,-0.23453,-0.15707,0.20458,-0.15222,0.06738,0.06889,-0.09467,-0.0003,0.03756,-0.18298,0.18008,0.23699,-0.09981,-0.06376,0.01595,-0.07178,-0.17079,0.14877,0.2492,0.15943],[0.07954,0.04012,0.02997,0.1092,0.16879,-0.00251,0.04468,0.056,0.13456,0.08735,-0.13445,-0.15809,0.14091,0.01307,0.13692,0.04669,0.19697,0.02924,0.13104,-0.0896,0.09644,-0.00044,-0.03712,-0.12386,-0.11735,0.01318,-0.0515,-0.0059,0.11261,0.05493,0.18437,0.07474,-0.02454,0.12338,0.13877,-0.0464,0.13572,0.20992,-0.03638,-0.10243,0.1048,-0.01544,0.1367,-0.07866,0.02267,0.14609,-0.03212,-0.2031,0.17235,0.08931,-0.08514,-0.13654,0.19559,-0.00914,0.06199,8e-05,-0.08686,0.04263,0.02563,0.02103,-0.07777,0.10323,0.21778,0.05499],[-0.04052,0.03835,0.12609,0.01583,0.24619,0.20717,0.16387,0.04193,0.13676,0.0077,0.04912,0.02089,0.12681,-0.05268,0.1242,-0.05264,0.13844,0.03251,0.1275,-0.02638,-0.10158,0.09786,-0.12739,-0.07573,0.17614,-0.18857,-0.10115,-0.03189,0.18296,-0.09987,0.16682,0.0553,0.10235,0.16063,0.19901,-0.09906,0.19884,0.13552,-0.00278,-0.18207,-0.00304,-0.07333,0.14638,0.00581,0.07086,0.04233,-0.00401,-0.13236,0.03238,-0.01495,0.06801,0.00321,0.13616,0.00544,-0.01719,0.12019,0.10616,0.03788,0.01116,-0.02265,-0.17075,0.0092,0.25281,-0.02675],[0.11887,0.06496,0.02989,-0.01341,0.07989,0.14284,-0.01649,-0.11006,0.13518,0.00138,-0.10993,-0.02131,0.09113,-0.24126,-0.12154,-0.04448,0.03107,-0.02503,0.13711,-0.198,-0.06656,0.15695,-0.01713,0.08945,0.26889,-0.07537,-0.10606,0.16314,0.12951,-0.02426,0.16833,-0.02464,0.16634,-0.00878,0.14703,0.08302,0.10041,0.2782,-0.09237,0.0505,-0.10216,0.00103,0.06491,0.04738,-0.0108,-0.06398,0.00888,0.0183,0.17554,0.108,0.05682,-0.04276,0.19678,-0.08901,0.13627,0.10251,0.10631,-0.10301,0.1434,0.03724,0.14651,0.23656,0.10757,-0.09851],[-0.00468,0.00394,0.11546,-0.02191,0.21968,0.10485,0.08395,0.00336,0.1269,0.05322,-0.14989,-0.01788,-0.16704,0.0041,0.15471,-0.01057,0.0004,-0.04716,0.05403,0.01093,0.05667,0.10417,0.17018,0.08634,0.18729,-0.04873,-0.03568,-0.04603,0.16402,0.19153,-0.05684,0.12939,0.08074,0.14887,0.19593,-0.08055,-0.08094,-0.1483,0.09186,-0.10537,-0.05516,-0.00706,-0.04827,0.02936,0.14268,0.03795,0.06712,0.04411,-0.05117,0.08579,0.16037,-0.06882,-0.00686,0.03389,0.04529,0.19951,0.12256,0.00141,-0.09068,-0.00429,0.0862,0.01286,-0.06077,-0.00896],[0.03964,-0.06824,-0.05833,-0.08748,0.16636,0.26553,0.18103,0.00491,0.12365,0.06536,-0.05313,-0.16971,0.02087,-0.10382,0.03882,-0.08141,0.03223,-0.03378,0.20125,0.11038,0.08666,0.04175,-0.08623,-0.04205,0.0506,-0.12644,-0.08689,0.02481,-0.00848,0.04947,0.1956,-0.09189,0.07254,0.05404,0.18089,0.05398,0.22458,0.13804,-0.08066,-0.09541,0.07663,0.06169,0.07705,-0.04563,-0.03851,-0.04346,0.02832,-0.0226,0.14292,0.1434,-0.0471,-0.0259,0.13172,0.0928,0.11076,0.20957,0.03824,-0.12625,0.00794,-0.0063,0.0867,0.21014,0.20107,0.16041],[-0.09942,0.12157,0.0519,0.00319,0.03571,0.10686,0.0663,-0.02655,-0.17438,0.07026,-0.05694,0.02988,-0.19084,0.0134,0.01508,-0.1385,-0.02637,0.08916,0.1536,0.01519,0.11212,0.00495,0.05214,0.02352,0.05638,-0.09525,-0.09879,-0.03339,0.18143,0.10051,-0.2234,-0.0222,-0.13823,-0.00742,0.0583,0.12873,-0.06329,-0.15197,0.04855,-0.12135,-0.10879,0.00495,-0.06702,0.11784,0.21504,0.08727,-0.19347,0.14376,-0.07432,0.07656,0.02836,-0.02796,-0.07232,0.06284,-0.04476,0.16519,0.18721,0.11874,-0.01961,0.02226,0.15271,0.00705,-0.24653,-0.1524]],"b":[-0.00747,0.1899,-0.1802,0.14165,0.14939,0.17828,0.20534,-0.07278,0.0617,0.09624,0.06446,-0.00367,0.13554,-0.06444,0.07179,0.2077,-0.05207,0.0822,0.11818,0.25241,0.05261,0.11128,-0.11842,-0.05235,0.11499,0.04389,0.02865,-0.18761,0.06722,0.03563,0.01838,0.13912]},{"W":[[-0.00079,-0.0526,-0.0,-0.01874,0.0603,-0.02979,-0.04175,-0.07114,-0.0,0.0,-0.0264,-0.00415,0.06515,0.01759,-0.01436,-0.01948,-0.00348,-0.02808,0.00201,-0.00921,-0.02594,-0.00328,-0.02225,0.0,0.00835,-0.0,-0.0109,0.0672,0.00109,-0.00714,-0.01628,-0.01359],[0.03538,0.0325,0.02641,-0.01553,0.10442,-0.08728,-0.10156,-0.06664,-1e-05,-0.05198,-0.10341,-0.04511,-0.0328,-0.0436,-0.11258,0.10365,-0.02109,0.05631,0.06572,-0.12974,-0.01953,0.05338,0.12783,-2e-05,0.00289,-0.03205,-0.06074,0.10875,-0.02385,0.00032,0.00011,-0.01735],[0.21642,0.09971,0.32513,0.0313,-0.15224,-0.0936,0.18435,0.06486,0.19725,-0.05028,-0.01344,-0.20469,0.16162,0.1326,-0.12793,-0.01797,0.03702,-0.08209,-0.12104,-0.04211,-0.07531,-0.03688,0.27997,-0.02637,0.2783,0.19897,0.20616,0.06659,0.01914,0.2442,0.22337,0.15407],[-0.14585,0.18403,0.30147,-0.00627,-0.08679,-0.06828,-0.02096,0.27896,0.14249,-0.17981,0.17391,0.02153,0.07781,0.25109,0.18584,-0.25559,0.45992,-0.11145,-0.27421,0.08728,0.19023,-0.22329,0.34927,-0.04039,0.13918,0.08714,0.10686,0.17182,0.30394,-0.03243,0.09534,0.07855],[0.11865,0.07369,0.07722,-0.10782,0.41789,0.22275,0.11038,0.00619,-0.48919,0.21053,0.25247,0.26309,-0.11005,0.11019,0.11079,0.17051,-0.00447,0.11738,0.22602,0.06933,0.06493,-0.00633,-0.20121,-0.00319,0.10165,0.07392,-0.13614,-0.24175,-0.06629,-0.25552,-0.217,-0.03205],[-0.04642,0.26041,-0.30034,0.0697,0.19567,-0.07413,0.15612,-0.02299,0.15587,0.2655,-0.01862,0.0312,0.24946,0.0796,0.04011,0.25585,-0.20048,0.0719,0.19462,0.1498,-0.21575,0.20271,-0.15821,-0.04685,0.02812,-0.18383,-0.11226,-0.05434,0.13417,-0.13327,-0.15033,-0.27769],[-0.01545,0.0077,-0.11083,0.01863,-0.01855,-0.06524,-0.0584,0.00289,0.08355,-0.08278,0.00279,0.05577,0.01628,0.0319,0.02533,0.00344,0.51683,0.00202,-0.07707,0.02106,0.133,-0.1378,0.08077,-0.00174,0.1713,-0.24838,0.03917,0.04454,0.05132,0.12561,0.02693,0.06867],[-0.0718,0.0046,0.44921,0.26918,-0.07051,-0.06786,0.23222,0.09244,0.1772,-0.14343,-0.08594,-0.20224,0.17747,0.06821,-0.11531,-0.09152,-0.03881,-0.00433,0.07652,-0.07214,0.13547,-0.22779,0.16135,-0.08982,0.13487,0.43236,0.31665,0.23352,0.15283,0.31438,0.18031,0.21834],[-0.00509,0.10818,0.09932,-0.0474,-0.02492,-0.06968,0.04294,-0.17255,0.0007,-0.00273,0.03856,0.02636,-0.09613,0.05665,0.0455,-0.04147,0.08971,0.11993,0.05461,-0.03427,0.02516,-0.06136,-0.06635,0.0306,0.00835,0.00678,-0.12291,0.12017,-0.08098,-0.00264,0.10885,0.01007],[0.23913,0.19092,-0.1082,-0.03439,0.23735,0.11458,0.16846,-0.03907,0.20618,0.21838,-0.08548,0.23428,-0.01965,-0.06979,-0.08256,0.15439,-0.39748,0.01908,-0.02468,0.14404,-0.29135,0.06196,-0.03275,0.01195,-0.20198,-0.07215,-0.15101,-0.25286,0.08191,-0.11891,0.05161,-0.23592],[0.01163,0.17979,-0.33971,0.12249,-0.01411,-0.05636,-0.06476,-0.0552,0.03884,-0.08788,0.10556,0.06377,0.27312,0.20036,0.21648,0.1177,0.02766,0.22469,0.14835,-0.07313,-0.11162,-0.08493,0.01094,-0.01475,0.11185,-0.10391,-0.01068,-0.1603,-0.02528,-0.01828,-0.08629,-0.18276],[0.09362,-0.05144,0.14235,0.06531,0.11456,-0.12355,0.0372,0.19542,-0.11702,-0.05157,0.2219,-0.02099,0.20032,-0.05558,0.18649,-0.15656,0.23703,0.18133,-0.15255,0.07464,0.21159,-0.27325,-0.02832,0.02004,0.30871,0.12128,0.1839,0.21092,0.14718,-0.10759,0.31239,0.13364],[0.08448,0.07387,0.15918,0.14059,-0.17445,-0.00362,0.12207,0.17537,0.12049,-0.20516,-0.08808,-0.06204,0.00894,-0.10635,0.20119,-0.08755,-0.02354,0.06917,0.08063,-0.0594,0.21227,-0.23401,0.1986,0.02019,0.23841,0.34794,0.13497,0.22177,0.10352,0.19033,0.10798,0.19032],[-0.01218,-0.01586,-0.0,-0.01099,-0.02087,0.04581,-0.00669,-0.0,0.0,0.0,-0.0,-0.00499,-0.01172,0.0,-0.00068,-0.00491,0.0,0.00058,0.03012,-0.00485,-0.0,-0.00436,-0.00044,0.0,0.0,0.0,-0.00494,-0.0,0.00039,0.00355,0.0,0.0],[0.03325,-0.01022,-0.42099,-0.05177,0.08505,0.24064,0.09791,0.12207,-0.15339,0.24984,0.23588,0.23716,-0.00846,0.01885,0.10949,0.22603,-0.05934,0.29082,0.05071,0.07071,-0.2254,0.26868,-0.2157,0.01327,0.00229,-0.17706,-0.29062,-0.27891,-0.05624,-0.03055,-0.20971,0.03258],[0.23771,0.03465,-0.27865,0.2232,0.09994,0.29032,0.22654,-0.23945,0.13221,0.12899,-0.33454,0.18953,-0.03717,-0.23048,-0.05152,0.09202,-0.2901,-0.19334,0.22075,0.28157,-0.16638,0.0586,-0.05071,0.01219,-0.35042,-0.11536,0.11492,-0.27776,-0.06608,-0.04266,-0.32589,-0.12825]],"b":[-0.02323,-0.0501,0.08214,0.08479,0.18321,0.17653,-0.02279,0.06475,-0.11958,0.18201,0.16884,-0.06087,-0.0273,-0.0441,-0.03653,0.09609]}],"reg":{"W":[[0.02143,-0.05247,0.12332,-0.27066,-0.21585,0.28031,-0.1883,0.01889,0.14559,0.32303,0.15736,-0.32304,-0.02222,-0.00082,-0.03824,0.38905],[-0.0491,-0.14735,-0.20441,0.18887,-0.04171,0.35804,0.08339,-0.32148,0.03277,0.25509,0.28205,0.05956,-0.26032,-0.00035,0.15136,-0.22953]],"b":[0.05542,-0.00107]},"cls":{"W":[[0.01723,0.00692,-0.52777,-0.52787,0.45521,0.3702,-0.39373,-0.55892,0.06862,0.36075,0.13954,-0.29662,-0.57172,-0.0,0.6508,0.15968]],"b":[-0.06773]}};
+const METRICS = {"n":973,"r2_fat":0.7765920162200928,"r2_muscle":0.7793837189674377,"accuracy":0.8493150684931506,"sensitivity":0.6744186046511628,"specificity":0.9223300970873787};
+
+/* ================= DNN 순전파 (학습된 가중치 그대로) ================= */
+function forward(x) {
+  let h = x.map((v, i) => (v - MODEL.x_mean[i]) / MODEL.x_sd[i]);
+  for (const L of MODEL.layers) {
+    h = L.W.map((row, j) => { let s = L.b[j]; for (let k = 0; k < row.length; k++) s += row[k] * h[k]; return s > 0 ? s : 0; });
+  }
+  const lin = (head, j) => { let s = head.b[j]; for (let k = 0; k < h.length; k++) s += head.W[j][k] * h[k]; return s; };
+  return {
+    fat: lin(MODEL.reg, 0) * MODEL.y_sd[0] + MODEL.y_mean[0],
+    muscle: lin(MODEL.reg, 1) * MODEL.y_sd[1] + MODEL.y_mean[1],
+    prob: 1 / (1 + Math.exp(-lin(MODEL.cls, 0)))
+  };
+}
+const GRID = Array.from({ length: 61 }, (_, i) => Math.round((4 + i * 0.1) * 10) / 10);
+function sweep(age, bmi, exp, freq, w) {
+  const pts = GRID.map(r => ({ rpe: r, ...forward([age, bmi, exp, freq, r]) }));
+  let best = pts[0], bestScore = -Infinity;
+  for (const p of pts) {
+    const s = w * p.fat / MODEL.y_sd[0] + (1 - w) * p.muscle / MODEL.y_sd[1];
+    if (s > bestScore) { bestScore = s; best = p; }
+  }
+  return { pts, best };
+}
+
+/* ================= 강도를 몸으로 느끼는 말로 ================= */
+function rpeWord(r) {
+  if (r < 4.5) return "약간 힘듦";
+  if (r < 6.5) return "힘듦";
+  if (r < 8.5) return "매우 힘듦";
+  if (r < 9.5) return "거의 한계";
+  return "최대 노력";
+}
+function cueRT(r) {
+  const rir = Math.round(10 - r);
+  if (rir <= 0) return "더 못 할 때까지";
+  if (rir >= 5) return "5회 이상 여유를 남기고 종료";
+  return rir + "회쯤 더 할 수 있을 때 종료";
+}
+function cueCardio(r) {
+  if (r < 5) return "편하게 대화할 수 있는 속도";
+  if (r < 7) return "문장으로 말할 수 있는 속도";
+  if (r < 8.5) return "짧은 말만 할 수 있는 속도";
+  return "말하기 어려운 속도";
+}
+function bmiCategory(b) {   // 대한비만학회 기준
+  if (b < 18.5) return "저체중";
+  if (b < 23) return "정상";
+  if (b < 25) return "비만 전단계";
+  return "비만";
+}
+const SEEN = { 1: [2, 3], 2: [3, 4], 3: [4, 5] };   // 학습 자료에 있던 경력·빈도 조합
+const EXP_NAME = { 1: "초급", 2: "중급", 3: "고급" };
+
+const $ = id => document.getElementById(id);
+const fmt = (v, d = 1) => v.toFixed(d);
+const radio = name => document.querySelector('input[name="' + name + '"]:checked').value;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const REDUCED = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+
+function readInputs() {
+  const h = Number($("height").value), wgt = Number($("weight").value);
+  return { age: Number($("age").value), height: h, weight: wgt, bmi: wgt / Math.pow(h / 100, 2),
+           exp: Number(radio("exp")), freq: Number(radio("freq")), rpe: Number($("rpe").value), w: Number(radio("goal")) };
+}
+
+let state = null;
+let body3d = null;
+function update() {
+  const s = readInputs();
+  const { pts, best } = sweep(s.age, s.bmi, s.exp, s.freq, s.w);
+  const cur = forward([s.age, s.bmi, s.exp, s.freq, s.rpe]);
+  const lo = Math.max(4, best.rpe - 0.5), hi = Math.min(10, best.rpe + 0.5);
+  state = { s, pts, best, cur, lo, hi, view: radio("view") };
+
+  $("age-out").innerHTML = s.age + "<small>세</small>";
+  $("height-out").innerHTML = s.height + "<small>cm</small>";
+  $("weight-out").innerHTML = s.weight + "<small>kg</small>";
+  $("bmi-out").textContent = fmt(s.bmi);
+  $("bmi-cat").textContent = bmiCategory(s.bmi);
+  $("rpe-out").innerHTML = fmt(s.rpe) + "<small>RPE</small>";
+  $("rpe-word").textContent = rpeWord(s.rpe) + ", " + cueRT(s.rpe);
+
+  $("opt-big").textContent = fmt(best.rpe);
+  $("opt-range").textContent = fmt(lo) + " ~ " + fmt(hi);
+  $("dock-val").textContent = fmt(best.rpe);
+  $("dock-word").textContent = rpeWord(best.rpe);
+  const goalName = s.w > 0.6 ? "체지방 감량이" : s.w < 0.4 ? "근육 증가가" : "감량과 근육 증가가 함께";
+  $("verdict-title").innerHTML = goalName + " 목표라면 <span style=\"white-space:nowrap\">‘" + rpeWord(best.rpe) + "’</span> 수준이 가장 효과적입니다";
+  $("cue-rt").textContent = cueRT(best.rpe);
+  $("cue-cardio").textContent = cueCardio(best.rpe);
+  $("cue-hr").textContent = "여유심박수의 약 " + Math.round(best.rpe * 10) + "%";
+
+  const st = $("status"), gap = best.rpe - s.rpe;
+  if (s.rpe < lo) { st.dataset.state = "low"; st.textContent = "지금 강도는 권장 범위보다 낮습니다. " + fmt(gap) + "만큼 올려 보세요"; }
+  else if (s.rpe > hi) { st.dataset.state = "high"; st.textContent = "지금 강도는 권장 범위보다 높습니다. " + fmt(-gap) + "만큼 낮춰 보세요"; }
+  else { st.dataset.state = "in"; st.textContent = "지금 강도가 권장 범위 안에 있습니다"; }
+
+  const notes = [];
+  if (!SEEN[s.exp].includes(s.freq)) notes.push("학습 자료에는 " + EXP_NAME[s.exp] + " 회원이 주 " + s.freq + "일 운동한 사례가 없습니다(" + EXP_NAME[s.exp] + "은 주 " + SEEN[s.exp].join("~") + "일).");
+  if (s.bmi < 15 || s.bmi > 40) notes.push("BMI " + fmt(s.bmi) + "는 학습 자료에 사례가 드문 범위입니다.");
+  $("note").classList.toggle("show", notes.length > 0);
+  $("note").textContent = notes.length ? notes.join(" ") + " 이 조건의 예측은 참고만 하세요." : "";
+
+  const setRow = (key, c, o, max, d) => {
+    $(key + "-cur").textContent = fmt(c, d) + "%";
+    $(key + "-opt").textContent = fmt(o, d) + "%";
+    $(key + "-cur-bar").style.width = clamp(c / max * 100, 0, 100) + "%";
+    $(key + "-opt-bar").style.width = clamp(o / max * 100, 0, 100) + "%";
+    const diff = o - c;
+    $(key + "-delta").innerHTML = (diff >= 0 ? "+" : "−") + fmt(Math.abs(diff), d) + "<small>%p</small>";
+  };
+  setRow("fat", cur.fat, best.fat, 14, 1);
+  setRow("mus", cur.muscle, best.muscle, 4, 2);
+  setRow("prob", cur.prob * 100, best.prob * 100, 100, 0);
+
+  updateStageText();
+  drawChart();
+  if (body3d) body3d.setTarget(bodyTarget());
+}
+
+/* ================= 3D 무대 위 글자 ================= */
+function viewValues() {
+  if (state.view === "now") return null;
+  return state.view === "cur"
+    ? { fat: state.cur.fat, muscle: state.cur.muscle, rpe: state.s.rpe }
+    : { fat: state.best.fat, muscle: state.best.muscle, rpe: state.best.rpe };
+}
+function updateStageText() {
+  const vals = viewValues();
+  if (!vals) {
+    $("chip-fat-label").textContent = "체질량지수";
+    $("chip-fat-val").textContent = fmt(state.s.bmi);
+    $("chip-mus").hidden = true;
+    $("stage-pulse").textContent = "키 " + state.s.height + "cm, 몸무게 " + state.s.weight + "kg";
+  } else {
+    $("chip-fat-label").textContent = "체지방 감소율";
+    $("chip-fat-val").textContent = (vals.fat >= 0 ? "−" : "+") + fmt(Math.abs(vals.fat)) + "%";
+    $("chip-mus").hidden = false;
+    $("chip-mus-label").textContent = "근육량 증가율";
+    $("chip-mus-val").textContent = (vals.muscle >= 0 ? "+" : "−") + fmt(Math.abs(vals.muscle), 2) + "%";
+    $("stage-pulse").textContent = "RPE " + fmt(vals.rpe) + "로 12주 운동했을 때의 예측";
+  }
+}
+function bodyTarget() {
+  const vals = viewValues(), s = state.s, EXAG = 3;
+  const t = { g: clamp((s.bmi - 22) / 16, -0.45, 1.3), h: clamp(s.height / 172, 0.86, 1.14), ff: 0, mf: 0, fatT: 0, musT: 0, pulse: 0 };
+  if (vals) {
+    t.ff = Math.max(0, vals.fat) / 100 * EXAG;
+    t.mf = Math.max(0, vals.muscle) / 100 * EXAG;
+    t.fatT = clamp(vals.fat / 11, 0, 1);
+    t.musT = clamp(vals.muscle / 3.4, 0, 1);
+    t.pulse = 0.7 + (vals.rpe - 4) / 6 * 1.3;   // 강도가 높을수록 바닥 고리가 빨리 뜀
+  }
+  return t;
+}
+
+/* ================= 3D 인체 모형 (three.js, 도형으로 직접 구성) ================= */
+function initBody3d() {
+  const host = $("stage-canvas"), stage = $("stage");
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  host.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(27, 1, 0.1, 40);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x2a6b57, 0.62));
+  const key = new THREE.DirectionalLight(0xffffff, 0.62); key.position.set(2.2, 3.2, 4); scene.add(key);
+  const rim = new THREE.DirectionalLight(0x7fe6c4, 0.4); rim.position.set(-3, 2, -3.5); scene.add(rim);
+
+  const BASE = new THREE.Color(0xD3DDD8), FAT = new THREE.Color(0xFF7A4D), MUS = new THREE.Color(0x5F8CFF);
+  const figure = new THREE.Group(); scene.add(figure);
+  const mat = () => new THREE.MeshStandardMaterial({ color: BASE.clone(), roughness: 0.7, metalness: 0.02, side: THREE.DoubleSide });
+
+  // 캡슐(팔다리): 반원 뚜껑이 달린 원기둥을 회전체로 만든다
+  function capsule(r, len) {
+    const p = [];
+    for (let i = 0; i <= 8; i++) { const a = -Math.PI / 2 + (i / 8) * (Math.PI / 2); p.push(new THREE.Vector2(Math.max(0.0005, Math.cos(a) * r), -len / 2 + Math.sin(a) * r)); }
+    for (let i = 0; i <= 8; i++) { const a = (i / 8) * (Math.PI / 2); p.push(new THREE.Vector2(Math.max(0.0005, Math.cos(a) * r), len / 2 + Math.sin(a) * r)); }
+    return new THREE.LatheGeometry(p, 24);
+  }
+  const part = (geo) => { const m = new THREE.Mesh(geo, mat()); figure.add(m); return m; };
+
+  const R0 = { arm: 0.044, fore: 0.036, thigh: 0.074, calf: 0.05, shoulder: 0.062 };
+  const L = { arm: 0.25, fore: 0.24, thigh: 0.36, calf: 0.36 };
+  const head = part(new THREE.SphereGeometry(0.105, 32, 24)); head.position.set(0, 1.615, 0); head.scale.set(0.92, 1.06, 1);
+  const torsoMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.02, side: THREE.DoubleSide });
+  const torso = new THREE.Mesh(new THREE.BufferGeometry(), torsoMat); figure.add(torso);
+  const belly = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 20), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7, metalness: 0.02 })); figure.add(belly);
+  belly.geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(belly.geometry.attributes.position.count * 3), 3));
+  const sides = [-1, 1].map(sd => ({
+    sd, shoulder: part(new THREE.SphereGeometry(R0.shoulder, 20, 16)),
+    arm: part(capsule(R0.arm, L.arm)), fore: part(capsule(R0.fore, L.fore)), hand: part(new THREE.SphereGeometry(0.04, 16, 12)),
+    thigh: part(capsule(R0.thigh, L.thigh)), calf: part(capsule(R0.calf, L.calf)), foot: part(new THREE.SphereGeometry(1, 16, 12)),
+  }));
+
+  // 바닥: 그림자와 강도에 맞춰 뛰는 고리
+  const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.42, 40), new THREE.MeshBasicMaterial({ color: 0x04130e, transparent: true, opacity: 0.38 }));
+  shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.002; scene.add(shadow);
+  const rings = [0, 0.5].map(ph => {
+    const m = new THREE.Mesh(new THREE.RingGeometry(0.50, 0.515, 72), new THREE.MeshBasicMaterial({ color: 0x8FE3C3, transparent: true, opacity: 0.5, side: THREE.DoubleSide }));
+    m.rotation.x = -Math.PI / 2; m.position.y = 0.004; m.userData.phase = ph; scene.add(m); return m;
+  });
+
+  const cur = { g: 0, h: 1, ff: 0, mf: 0, fatT: 0, musT: 0, pulse: 0 };
+  let target = Object.assign({}, cur), first = true;
+  const tmpC = new THREE.Color();
+
+  // 높이에 따른 몸통 색: 배 주변은 체지방 감소(주황), 가슴 주변은 근육 증가(파랑)
+  function tint(y) {
+    const wF = Math.exp(-Math.pow((y - 1.03) / 0.115, 2)) * cur.fatT * 0.85;
+    const wM = Math.exp(-Math.pow((y - 1.3) / 0.09, 2)) * cur.musT * 0.8;
+    return tmpC.copy(BASE).lerp(FAT, wF).lerp(MUS, wM);
+  }
+  function applyShape() {
+    const g = cur.g, ff = cur.ff, mf = cur.mf;
+    const waist = (0.132 + 0.085 * g) * (1 - 0.5 * ff);
+    const hip = (0.165 + 0.06 * g) * (1 - 0.25 * ff);
+    const chest = (0.168 + 0.04 * g) * (1 + 0.4 * mf);
+    const depth = 0.64 + 0.12 * g * (1 - ff);
+    const rr = {
+      arm: R0.arm * (1 + 0.3 * g) * (1 + 0.7 * mf), fore: R0.fore * (1 + 0.25 * g) * (1 + 0.5 * mf),
+      thigh: R0.thigh * (1 + 0.42 * g) * (1 - 0.2 * ff) * (1 + 0.4 * mf), calf: R0.calf * (1 + 0.28 * g) * (1 + 0.2 * mf),
+      shoulder: R0.shoulder * (1 + 0.15 * g) * (1 + 0.6 * mf),
+    };
+    // 몸통: 엉덩이-허리-가슴-어깨-목을 잇는 윤곽선을 회전시킨다
+    const prof = [[0.002, 0.775], [hip * 0.6, 0.795], [hip * 0.94, 0.85], [hip, 0.915], [(hip + waist) / 2, 0.995], [waist, 1.075],
+      [(waist + chest) / 2, 1.175], [chest, 1.275], [chest * 0.99, 1.345], [chest * 0.84, 1.405], [0.075, 1.45], [0.052, 1.475], [0.05, 1.53]]
+      .map(p => new THREE.Vector2(p[0], p[1]));
+    const pts = new THREE.SplineCurve(prof).getPoints(44).map(p => new THREE.Vector2(Math.max(0.001, p.x), p.y));
+    const geo = new THREE.LatheGeometry(pts, 36);
+    const pos = geo.attributes.position, col = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      tint(pos.getY(i));
+      col[i * 3] = tmpC.r; col[i * 3 + 1] = tmpC.g; col[i * 3 + 2] = tmpC.b;
+    }
+    geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    torso.geometry.dispose(); torso.geometry = geo; torso.scale.set(1, 1, depth);
+
+    const gp = Math.max(0, g) * Math.max(0, 1 - 1.2 * ff);
+    belly.visible = gp > 0.2;
+    belly.scale.set(waist * 0.99, 0.16 + 0.03 * gp, waist * depth * (0.55 + 0.75 * gp));
+    belly.position.set(0, 1.02, waist * depth * 0.3);
+    const bp = belly.geometry.attributes.position, bc = belly.geometry.attributes.color;
+    for (let i = 0; i < bp.count; i++) { tint(belly.position.y + bp.getY(i) * belly.scale.y); bc.setXYZ(i, tmpC.r, tmpC.g, tmpC.b); }
+    bc.needsUpdate = true;
+
+    for (const s of sides) {
+      const sx = (chest + 0.03) * s.sd, sy = 1.385, tilt = 0.17 * s.sd;
+      s.shoulder.position.set(sx, sy, 0); s.shoulder.scale.setScalar(rr.shoulder / R0.shoulder);
+      const ax = sx + Math.sin(tilt) * L.arm / 2, ay = sy - 0.02 - Math.cos(tilt) * L.arm / 2;
+      s.arm.position.set(ax, ay, 0); s.arm.rotation.z = tilt; s.arm.scale.set(rr.arm / R0.arm, 1, rr.arm / R0.arm);
+      const ex = sx + Math.sin(tilt) * (L.arm + 0.03), ey = sy - 0.02 - Math.cos(tilt) * (L.arm + 0.03), t2 = 0.09 * s.sd;
+      s.fore.position.set(ex + Math.sin(t2) * L.fore / 2, ey - Math.cos(t2) * L.fore / 2, 0.012); s.fore.rotation.z = t2; s.fore.scale.set(rr.fore / R0.fore, 1, rr.fore / R0.fore);
+      s.hand.position.set(ex + Math.sin(t2) * (L.fore + 0.06), ey - Math.cos(t2) * (L.fore + 0.06), 0.02); s.hand.scale.set(0.8, 1.15, 0.6);
+      const lx = (hip * 0.5 + 0.012) * s.sd;
+      s.thigh.position.set(lx, 0.63, 0); s.thigh.rotation.z = 0.035 * s.sd; s.thigh.scale.set(rr.thigh / R0.thigh, 1, rr.thigh / R0.thigh);
+      s.calf.position.set(lx + 0.012 * s.sd, 0.255, -0.005); s.calf.scale.set(rr.calf / R0.calf, 1, rr.calf / R0.calf);
+      s.foot.position.set(lx + 0.014 * s.sd, 0.032, 0.05); s.foot.scale.set(0.045, 0.032, 0.105);
+      for (const m of [s.shoulder, s.arm, s.fore]) m.material.color.copy(BASE).lerp(MUS, cur.musT * 0.8);
+      s.thigh.material.color.copy(BASE).lerp(MUS, cur.musT * 0.55);
+    }
+    figure.scale.setScalar(cur.h);
+    shadow.scale.setScalar(0.85 + 0.35 * Math.max(0, g));
+  }
+
+  // 화면 위 선(칩 → 몸의 해당 부위)
+  const lines = $("stage-lines"), v3 = new THREE.Vector3();
+  let W = 1, H = 1;
+  function project(x, y, z) {
+    v3.set(x, y, z).applyMatrix4(figure.matrixWorld).project(camera);
+    return [(v3.x * 0.5 + 0.5) * W, (-v3.y * 0.5 + 0.5) * H];
+  }
+  function drawLines() {
+    let o = "";
+    const fatChip = $("chip-fat"), musChip = $("chip-mus");
+    const a = project(0, 1.03, 0);
+    const fx = fatChip.offsetLeft + fatChip.offsetWidth, fy = fatChip.offsetTop + fatChip.offsetHeight / 2;
+    o += '<line x1="' + fx + '" y1="' + fy + '" x2="' + a[0].toFixed(1) + '" y2="' + a[1].toFixed(1) + '" stroke="#FF9A76" stroke-width="1.5" opacity="0.9"/><circle cx="' + a[0].toFixed(1) + '" cy="' + a[1].toFixed(1) + '" r="4.5" fill="#FF9A76" stroke="#0F3D30" stroke-width="1.5"/>';
+    if (!musChip.hidden) {
+      const p1 = project(sides[0].arm.position.x, sides[0].arm.position.y, 0), p2 = project(sides[1].arm.position.x, sides[1].arm.position.y, 0);
+      const b = p1[0] > p2[0] ? p1 : p2;
+      const mx = musChip.offsetLeft, my = musChip.offsetTop + musChip.offsetHeight / 2;
+      o += '<line x1="' + mx + '" y1="' + my + '" x2="' + b[0].toFixed(1) + '" y2="' + b[1].toFixed(1) + '" stroke="#9DB8FF" stroke-width="1.5" opacity="0.9"/><circle cx="' + b[0].toFixed(1) + '" cy="' + b[1].toFixed(1) + '" r="4.5" fill="#9DB8FF" stroke="#0F3D30" stroke-width="1.5"/>';
+    }
+    lines.innerHTML = o;
+  }
+
+  function resize() {
+    W = Math.max(1, stage.clientWidth); H = Math.max(1, stage.clientHeight);
+    renderer.setSize(W, H, false);
+    lines.setAttribute("viewBox", "0 0 " + W + " " + H);
+    camera.aspect = W / H;
+    // 좁은 화면에서는 카메라를 조금 뒤로 물려 온몸이 들어오게 한다
+    const dist = 4.75 * Math.max(1, 0.62 / camera.aspect) * (H < 500 ? 1.08 : 1);
+    camera.position.set(0, 1.02, dist); camera.lookAt(0, 0.95, 0);
+    camera.updateProjectionMatrix();
+  }
+
+  let rotY = -0.45, lastDrag = -1e9, dragging = false, lastX = 0, visible = true, clock = 0, prev = performance.now();
+  host.addEventListener("pointerdown", e => { dragging = true; lastX = e.clientX; try { host.setPointerCapture(e.pointerId); } catch (_) {} });
+  host.addEventListener("pointermove", e => { if (!dragging) return; rotY += (e.clientX - lastX) * 0.012; lastX = e.clientX; lastDrag = performance.now(); });
+  const endDrag = () => { dragging = false; lastDrag = performance.now(); };
+  host.addEventListener("pointerup", endDrag); host.addEventListener("pointercancel", endDrag);
+  if ("IntersectionObserver" in window) new IntersectionObserver(es => { visible = es[0].isIntersecting; }).observe(stage);
+  if ("ResizeObserver" in window) new ResizeObserver(resize).observe(stage); else window.addEventListener("resize", resize);
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const dt = Math.min(0.05, Math.max(0, (now - prev) / 1000)); prev = now;
+    if (!visible) return;
+    const k = (first || REDUCED) ? 1 : 1 - Math.exp(-dt * 7);
+    let moved = first;
+    for (const key in cur) { const d = target[key] - cur[key]; if (Math.abs(d) > 1e-4) { cur[key] += d * k; moved = true; } }
+    first = false;
+    if (moved) applyShape();
+    if (!REDUCED && !dragging && now - lastDrag > 3500) rotY += dt * 0.28;
+    figure.rotation.y = rotY;
+    clock += dt * cur.pulse;
+    for (const r of rings) {
+      const still = REDUCED || cur.pulse < 0.05;
+      const ph = still ? 0 : (clock + r.userData.phase) % 1;
+      r.scale.setScalar(1 + ph * 0.75); r.material.opacity = still ? 0.3 : 0.6 * (1 - ph);
+    }
+    figure.updateMatrixWorld();
+    renderer.render(scene, camera);
+    drawLines();
+  }
+  resize();
+  requestAnimationFrame(frame);
+  return { setTarget(t) { target = t; } };
+}
+
+/* ================= 곡선 (두 지표를 같은 RPE 눈금 위에 위아래로) ================= */
+function niceMax(v, step) { return Math.max(step, Math.ceil(v / step) * step); }
+function drawChart() {
+  const host = $("chart");
+  const W = Math.max(280, host.clientWidth), narrow = W < 520;
+  const m = { l: 40, r: narrow ? 14 : 96, t: 50, b: 50 }, ph = narrow ? 120 : 140, gap = 30;
+  const H = m.t + ph * 2 + gap + m.b, iw = W - m.l - m.r;
+  const { pts, best, cur, s, lo, hi } = state;
+  const x = r => m.l + (r - 4) / 6 * iw;
+  const css = n => "var(--" + n + ")";
+  const panels = [
+    { key: "fat", title: "체지방 감소율 (%)", color: "fat", top: m.t, step: 2, d: 1 },
+    { key: "muscle", title: "근육량 증가율 (%)", color: "muscle", top: m.t + ph + gap, step: 1, d: 2 }
+  ];
+  let o = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '">';
+  const bottom = m.t + ph * 2 + gap;
+  o += '<rect x="' + x(lo) + '" y="' + (m.t - 26) + '" width="' + (x(hi) - x(lo)) + '" height="' + (bottom - m.t + 26) + '" fill="' + css("zone-soft") + '" rx="4"/>';
+  for (const p of panels) {
+    const vals = pts.map(q => q[p.key]);
+    const ymax = niceMax(Math.max(...vals) * 1.12, p.step), ymin = Math.min(0, Math.floor(Math.min(...vals)));
+    const y = v => p.top + ph - (v - ymin) / (ymax - ymin) * ph;
+    for (let t = ymin; t <= ymax + 1e-9; t += p.step) {
+      o += '<line x1="' + m.l + '" x2="' + (m.l + iw) + '" y1="' + y(t) + '" y2="' + y(t) + '" stroke="' + css("line") + '" stroke-width="1"/>';
+      o += '<text class="tick-num" x="' + (m.l - 8) + '" y="' + (y(t) + 5) + '" text-anchor="end">' + t + '</text>';
+    }
+    const path = pts.map((q, i) => (i ? "L" : "M") + x(q.rpe).toFixed(1) + " " + y(q[p.key]).toFixed(1)).join(" ");
+    o += '<path d="' + path + ' L' + x(10) + ' ' + y(ymin) + ' L' + x(4) + ' ' + y(ymin) + ' Z" fill="' + css(p.color + "-soft") + '" opacity="0.55"/>';
+    o += '<path d="' + path + '" fill="none" stroke="' + css(p.color) + '" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>';
+    o += '<text class="panel-title" x="' + m.l + '" y="' + (p.top - 10) + '" style="fill:' + css(p.color) + '">' + p.title + '</text>';
+    p.y = y;
+  }
+  o += '<line x1="' + x(s.rpe) + '" x2="' + x(s.rpe) + '" y1="' + (m.t - 6) + '" y2="' + (bottom + 6) + '" stroke="' + css("ink") + '" stroke-width="1.5" stroke-dasharray="4 4"/>';
+  o += '<line x1="' + x(best.rpe) + '" x2="' + x(best.rpe) + '" y1="' + (m.t - 26) + '" y2="' + bottom + '" stroke="' + css("zone") + '" stroke-width="2"/>';
+  for (const p of panels) {
+    o += '<circle cx="' + x(s.rpe) + '" cy="' + p.y(cur[p.key]) + '" r="5" fill="' + css("surface") + '" stroke="' + css("ink") + '" stroke-width="2"/>';
+    o += '<circle cx="' + x(best.rpe) + '" cy="' + p.y(best[p.key]) + '" r="6" fill="' + css(p.color) + '" stroke="' + css("surface") + '" stroke-width="2"/>';
+    if (!narrow) {
+      o += '<text class="flag" x="' + (m.l + iw + 12) + '" y="' + (p.top + 18) + '" style="fill:' + css(p.color) + '">권장 ' + best[p.key].toFixed(p.d) + '%</text>';
+      o += '<text x="' + (m.l + iw + 12) + '" y="' + (p.top + 36) + '">현재 ' + cur[p.key].toFixed(p.d) + '%</text>';
+    }
+  }
+  for (let r = 4; r <= 10; r++) {
+    o += '<line x1="' + x(r) + '" x2="' + x(r) + '" y1="' + bottom + '" y2="' + (bottom + 6) + '" stroke="' + css("muted") + '" stroke-width="1"/>';
+    o += '<text class="tick-num" x="' + x(r) + '" y="' + (bottom + 24) + '" text-anchor="middle">' + r + '</text>';
+  }
+  o += '<line x1="' + m.l + '" x2="' + (m.l + iw) + '" y1="' + bottom + '" y2="' + bottom + '" stroke="' + css("muted") + '" stroke-width="1"/>';
+  o += '<text x="' + x(4) + '" y="' + (bottom + 43) + '" text-anchor="start">약간 힘듦</text>';
+  o += '<text x="' + x(7) + '" y="' + (bottom + 43) + '" text-anchor="middle">매우 힘듦</text>';
+  o += '<text x="' + x(10) + '" y="' + (bottom + 43) + '" text-anchor="end">최대 노력</text>';
+  const clampX = (v, half) => Math.max(m.l + half, Math.min(m.l + iw - half, v));
+  o += '<text class="flag" x="' + clampX(x(best.rpe), 30) + '" y="' + (m.t - 34) + '" text-anchor="middle" style="fill:' + css("zone") + '">권장 ' + best.rpe.toFixed(1) + '</text>';
+  o += '</svg>';
+  host.innerHTML = o;
+  host._x0 = m.l; host._iw = iw;
+}
+
+/* ================= 이벤트 ================= */
+$("form").addEventListener("input", update);
+$("form").addEventListener("submit", e => e.preventDefault());
+document.querySelectorAll('input[name="view"]').forEach(el => el.addEventListener("change", update));
+(function () {
+  const host = $("chart");
+  let dragging = false;
+  const setFromEvent = e => {
+    const rect = host.getBoundingClientRect();
+    const r = 4 + (e.clientX - rect.left - host._x0) / host._iw * 6;
+    $("rpe").value = Math.round(clamp(r, 4, 10) * 2) / 2;
+    update();
+  };
+  host.addEventListener("pointerdown", e => { dragging = true; try { host.setPointerCapture(e.pointerId); } catch (_) {} setFromEvent(e); });
+  host.addEventListener("pointermove", e => { if (dragging) setFromEvent(e); });
+  host.addEventListener("pointerup", () => { dragging = false; });
+  host.addEventListener("pointercancel", () => { dragging = false; });
+})();
+let resizeTimer = null;
+window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(drawChart, 80); });
+
+// 휴대폰: 권장 강도 카드가 화면 밖에 있을 때만 하단 바를 보여 준다
+if ("IntersectionObserver" in window) {
+  new IntersectionObserver(es => { $("dock").classList.toggle("on", !es[0].isIntersecting); }, { threshold: 0.35 }).observe($("verdict"));
+}
+$("copy-btn").addEventListener("click", () => {
+  const btn = $("copy-btn"), url = $("share-url").textContent.trim();
+  const done = ok => { btn.textContent = ok ? "복사했습니다" : "주소를 길게 눌러 복사하세요"; setTimeout(() => { btn.textContent = "주소 복사"; }, 2200); };
+  try { navigator.clipboard.writeText(url).then(() => done(true), () => done(false)); } catch (_) { done(false); }
+});
+
+$("m-n").textContent = METRICS.n.toLocaleString("ko-KR");
+$("m-r2f").textContent = METRICS.r2_fat.toFixed(2);
+$("m-r2m").textContent = METRICS.r2_muscle.toFixed(2);
+$("m-acc").textContent = (METRICS.accuracy * 100).toFixed(1) + "%";
+$("m-ss").textContent = (METRICS.sensitivity * 100).toFixed(0) + "% / " + (METRICS.specificity * 100).toFixed(0) + "%";
+
+update();
+try {
+  if (!window.THREE) throw new Error("three.js를 불러오지 못했습니다");
+  body3d = initBody3d();
+  body3d.setTarget(bodyTarget());
+} catch (err) {
+  $("stage").classList.add("no3d");
+}
+</script>
+</body>
+</html>
